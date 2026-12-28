@@ -1,0 +1,11 @@
+# Device XNU 12377 SW-PAC & macOS 27.3 patches for Xiaomi Pad 5 Pro 12.4 (dagu, SM8250-AC).
+# Adapted from 7HE-W0R1D/UniXNU-pipa-macos27 (BSD-2-Clause-Patent) for ARMv8.2-A SM8250-AC
+# without hardware FEAT_PAuth (PAC).
+01-sw-pac-config-and-keys.patch
+02-sw-pac-canonical-pointers.patch
+03-sw-pac-sleh-synchronous.patch
+04-macos-4k-512g-user-va.patch
+05-macos-lockdown-mode-state-public.patch
+06-smp-clean-cpu-ttep.patch
+08-decmpfs-swpac-verify-clean.patch
+09-swpac-skip-vmtc-revalidate.patch

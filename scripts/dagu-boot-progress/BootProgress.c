@@ -549,12 +549,15 @@ bp_walk_identity(uintptr_t pa)
 		if ((desc & 1u) == 0) {
 			return 0; /* invalid */
 		}
-		if ((desc & 2u) != 0) { /* table: descend */
+		if (level < 3u && (desc & 2u) != 0) { /* table descriptor (L0..L2): descend */
 			desc &= BP_TTBR_BADDR;
 			level++;
 			continue;
 		}
-		/* block/page leaf: it must resolve to pa itself, not merely exist */
+		if (level == 3u && (desc & 2u) == 0) {
+			return 0; /* L3 reserved/invalid descriptor (valid L3 page has bits [1:0] == 0b11) */
+		}
+		/* block (L1/L2) or page (L3) leaf: must resolve to pa itself */
 		return ((((desc & BP_TTBR_BADDR) ^ (uint64_t)pa)) & ~((1ULL << shift) - 1)) == 0;
 	}
 	return 0;
@@ -789,40 +792,46 @@ bp_line(const char *text, unsigned color)
  */
 #define DEATH_LINES 6u
 
-static int gDeathBusy;
+static volatile int gDeathBusy;
 static unsigned gDeathLines;
 
 static void
 bp_death_line(const char *text, unsigned color)
 {
 	int view;
-	if (gDeathBusy || gDeathLines >= DEATH_LINES) {
+	if (gDeathLines >= DEATH_LINES) {
 		return;
 	}
-	gDeathBusy = 1;
-	/*
-	 * The lock may be held by the very context that just died in a paint;
-	 * a certificate outranks a stroke that will never finish.
-	 */
-	__atomic_store_n(&gBusy, 0, __ATOMIC_RELEASE);
-	if (bp_acquire(BP_DEATH_SPINS)) {
-		view = bp_view_enter();
-		if (view != BP_VIEW_NONE) {
-			gCol = 0;
-			gRow = FIRST_ROW + gDeathLines;
-			/* the log line that was here is stale under a shorter certificate */
-			bp_fill_rows(gRow * CELL_H, CELL_H);
-			bp_draw_text(text, color);
-			bp_clean(gRow * CELL_H, CELL_H);
-			bp_echo(text);
-			bp_clean(ECHO_Y, ECHO_H);
-			bp_view_leave(view);
-			gDeathLines++;
-			__atomic_store_n(&gDead, 1, __ATOMIC_RELEASE);
-		}
-		bp_release();
+	if (__atomic_exchange_n(&gDeathBusy, 1, __ATOMIC_ACQUIRE) != 0) {
+		return;
 	}
-	gDeathBusy = 0;
+	/*
+	 * Try acquiring gBusy cleanly first so an in-flight paint on another CPU
+	 * finishes restoring TTBR0; only steal gBusy if the dying CPU itself held it.
+	 */
+	if (!bp_acquire(BP_DEATH_SPINS)) {
+		__atomic_store_n(&gBusy, 0, __ATOMIC_RELEASE);
+		if (!bp_acquire(BP_DEATH_SPINS)) {
+			__atomic_store_n(&gDeathBusy, 0, __ATOMIC_RELEASE);
+			return;
+		}
+	}
+	view = bp_view_enter();
+	if (view != BP_VIEW_NONE) {
+		gCol = 0;
+		gRow = FIRST_ROW + gDeathLines;
+		/* the log line that was here is stale under a shorter certificate */
+		bp_fill_rows(gRow * CELL_H, CELL_H);
+		bp_draw_text(text, color);
+		bp_clean(gRow * CELL_H, CELL_H);
+		bp_echo(text);
+		bp_clean(ECHO_Y, ECHO_H);
+		bp_view_leave(view);
+		gDeathLines++;
+		__atomic_store_n(&gDead, 1, __ATOMIC_RELEASE);
+	}
+	bp_release();
+	__atomic_store_n(&gDeathBusy, 0, __ATOMIC_RELEASE);
 }
 
 /* ---- kernel hooks ---- */

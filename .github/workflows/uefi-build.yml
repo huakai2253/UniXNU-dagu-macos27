@@ -1,0 +1,105 @@
+name: uefi-build
+
+# Fast Linux UEFI build workflow for dagu (Xiaomi Pad 5 Pro 12.4).
+# Builds BootShim + SILICIUM_UEFI.fd + Mu-dagu.img on ubuntu-latest without
+# requiring a macOS runner.
+
+on:
+  workflow_dispatch:
+    inputs:
+      uefi_repo:
+        description: "GitHub owner/repo for uefi-dagu (defaults to vars.UNIXNU_UEFI_REPO)"
+        type: string
+        default: ""
+      uefi_ref:
+        description: "Branch, tag, or commit for uefi-dagu (optional)"
+        type: string
+        default: ""
+      target:
+        description: "EDK II build target"
+        type: choice
+        options: ["DEBUG", "RELEASE"]
+        default: "DEBUG"
+      include_unixnu:
+        description: "Embed UniXNUPkg + DarwinBootPkg from UniXNU/UniXNU"
+        type: boolean
+        default: true
+      allow_no_vendor:
+        description: "Skip official xbl.elf range-download and build compile-smoke only (NOT device-bootable)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uefi-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  uefi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: device
+
+      - name: resolve uefi repository
+        id: uefi
+        env:
+          INPUT_REPO: ${{ inputs.uefi_repo }}
+          VAR_REPO: ${{ vars.UNIXNU_UEFI_REPO }}
+        run: |
+          repo="${INPUT_REPO:-$VAR_REPO}"
+          if [ -z "$repo" ]; then
+            echo "Set workflow input uefi_repo or repository variable UNIXNU_UEFI_REPO (e.g. <owner>/uefi-dagu)." >&2
+            exit 1
+          fi
+          echo "repo=$repo" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.uefi.outputs.repo }}
+          ref: ${{ inputs.uefi_ref }}
+          path: uefi-dagu
+          token: ${{ secrets.UNIXNU_GITHUB_PAT || github.token }}
+
+      - name: checkout UniXNU (for UniXNUPkg + DarwinBootPkg)
+        if: ${{ inputs.include_unixnu }}
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          path: UniXNU
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: setup UEFI build environment
+        working-directory: device
+        run: bash scripts/build-uefi-wsl.sh --setup --uefi ../uefi-dagu
+
+      - name: build dagu UEFI boot image
+        working-directory: device
+        env:
+          TARGET: ${{ inputs.target }}
+          INCLUDE_UNIXNU: ${{ inputs.include_unixnu }}
+          ALLOW_NO_VENDOR: ${{ inputs.allow_no_vendor }}
+        run: |
+          args=(--build --uefi ../uefi-dagu --target "$TARGET")
+          if [ "$INCLUDE_UNIXNU" = "true" ]; then
+            args+=(--unixnu ../UniXNU)
+          fi
+          if [ "$ALLOW_NO_VENDOR" = "true" ]; then
+            args+=(--allow-no-vendor)
+          fi
+          bash scripts/build-uefi-wsl.sh "${args[@]}"
+
+      - name: upload UEFI artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: uefi-dagu-${{ inputs.target }}
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            device/out/uefi/SILICIUM_UEFI-*.fd
+            device/out/uefi/Mu-dagu-*.img

@@ -2,6 +2,8 @@
 /build/
 /out/
 /.cache/
+/uefi-dagu/
+/.unixnu-ref/
 __pycache__/
 *.pyc
 .DS_Store

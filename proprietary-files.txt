@@ -18,3 +18,9 @@
 #
 # TODO(dagu): add one line per extracted file with a measured SHA-256 and
 # the consumer (UEFI package, CNSS, touch, GPU) after the bytes are checked.
+.cache/firmware/xbl.elf | OS2.0.10.0.ULZCNXM-ota | 6f3b5d12dd9ab81f8bb50d129777c1ae847ff245956f4ff295f26e5f082dd161 | uefi-dagu
+.cache/firmware/abl.elf | OS2.0.10.0.ULZCNXM-ota | bbe965549ebbee36862533bd8b6c8d22d6a70c896817db7d89aa8c9e1f279b1e | bootloader-reference
+.cache/firmware/bluetooth.img | OS2.0.10.0.ULZCNXM-ota | 7b76bcf088601ccb4d1d460e42ac64d0d34f41c04ca15085681002fa1047412c | qca6390-bt-partition
+.cache/firmware/subsys/bt/htbtfw20.tlv | OS2.0.10.0.ULZCNXM-ota(bluetooth.img) | 37293f3583b9ebbbb6e7b5db7f3c8265bf732e4d56e10901a3ea5d93b6cb8968 | qca6390-bt-rampatch
+.cache/firmware/subsys/bt/htnv20.bin | OS2.0.10.0.ULZCNXM-ota(bluetooth.img) | 7357f445b61276093820c8ec4a53e4988be286bbbc728b3e3527c5f146cfc182 | qca6390-bt-nvm
+.cache/firmware/qupfw.img | OS2.0.10.0.ULZCNXM-ota | e67931f96b72e90521094eea6e975c492c23f2f60aec2998c46a5eb4d0ebb816 | sm8250-qupv3-fw

@@ -1,0 +1,52 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Minimal SM8250 Linux initramfs entrypoint for Xiaomi Pad 5 Pro 12.4 (dagu) Touch Recovery.
+set -eu
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev || true
+mkdir -p /sys/fs/pstore /mnt/esp /tmp/updates
+mount -t pstore pstore /sys/fs/pstore 2>/dev/null || true
+
+# Auto-mount persistent macos_esp / DAGU FAT partition for Boot Guard & updates
+for dev in /dev/disk/by-partlabel/macos_esp /dev/block/by-name/macos_esp /dev/disk/by-label/DAGU; do
+  if [ -b "$dev" ]; then
+    mount -t vfat -o rw,sync "$dev" /mnt/esp 2>/dev/null && break || true
+  fi
+done
+
+# Bring up USB gadget NCM/RNDIS network (172.16.42.1/24) for local PC .daguupd upload
+if [ -d /sys/class/net/usb0 ]; then
+  ip link set usb0 up 2>/dev/null || ifconfig usb0 up 2>/dev/null || true
+  ip addr add 172.16.42.1/24 dev usb0 2>/dev/null || ifconfig usb0 172.16.42.1 netmask 255.255.255.0 2>/dev/null || true
+fi
+
+# Detect real touchscreen evdev (Himax HX83121 / NT36523) instead of blindly picking power/volume keys
+TOUCH_DEV=""
+for ev in /dev/input/event*; do
+  [ -e "$ev" ] || continue
+  evbase="$(basename "$ev")"
+  name_file="/sys/class/input/$evbase/device/name"
+  if [ -r "$name_file" ]; then
+    devname="$(tr 'A-Z' 'a-z' < "$name_file" 2>/dev/null || true)"
+    case "$devname" in
+      *himax*|*hx83*|*touch*|*novatek*|*nt36*|*goodix*|*fts*)
+        TOUCH_DEV="$ev"
+        break
+        ;;
+    esac
+  fi
+done
+if [ -z "$TOUCH_DEV" ]; then
+  for ev in /dev/input/event*; do
+    [ -e "$ev" ] && TOUCH_DEV="$ev" && break
+  done
+fi
+
+if [ -x /bin/dagu-recovery-ui ] && [ -e /dev/fb0 ]; then
+  /bin/dagu-recovery-ui --fb /dev/fb0 --esp /mnt/esp ${TOUCH_DEV:+--touch "$TOUCH_DEV"} || true
+fi
+
+echo "dagu-recovery: dropping to rescue shell (OEM partitions stay read-only)"
+exec /bin/sh

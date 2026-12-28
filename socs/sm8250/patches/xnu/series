@@ -1,0 +1,2 @@
+# SM8250 SoC XNU 10063 patches (used by legacy --os 17 builds).
+native-smp-secondary.patch

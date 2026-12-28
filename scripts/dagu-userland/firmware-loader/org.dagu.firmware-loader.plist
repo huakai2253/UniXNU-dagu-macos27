@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>org.dagu.firmware-loader</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Library/PrivilegedHelperTools/dagu-firmware-loader</string>
+        <string>--dir</string>
+        <string>/Library/Firmware/dagu</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StandardErrorPath</key>
+    <string>/dev/console</string>
+</dict>
+</plist>

@@ -10,7 +10,8 @@ import pathlib
 import subprocess
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+ROOT = pathlib.Path(os.environ['UNIXNU_ROOT']).expanduser().resolve() if os.environ.get('UNIXNU_ROOT') else pathlib.Path(__file__).resolve().parents[1]
+DEVICE = pathlib.Path(os.environ['UNIXNU_DEVICE']).expanduser().resolve() if os.environ.get('UNIXNU_DEVICE') else pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/boot-progress'
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -19,7 +20,10 @@ if not record_path.is_file():
     raise SystemExit(f'missing compile record: {record_path}')
 record = json.loads(record_path.read_text().strip().rstrip(','))
 
-source = ROOT / 'scripts/dagu-boot-progress/BootProgress.c'
+source = next(
+    (p for p in (ROOT / 'scripts/dagu-boot-progress/BootProgress.c', DEVICE / 'scripts/dagu-boot-progress/BootProgress.c') if p.is_file()),
+    ROOT / 'scripts/dagu-boot-progress/BootProgress.c',
+)
 obj = OUT / 'BootProgress.o'
 
 command = []

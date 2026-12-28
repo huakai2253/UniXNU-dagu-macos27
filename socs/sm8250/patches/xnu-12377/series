@@ -1,0 +1,3 @@
+# SM8250 SoC XNU 12377 patches (used by macOS 27.3 / arm64e builds).
+sheng-platform-power.patch
+native-smp-secondary.patch

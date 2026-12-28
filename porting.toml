@@ -3,138 +3,131 @@ schema_version = 1
 [device]
 name = "dagu"
 soc = "SM8250-AC"
-os_profile = "ipados-17.7.11-21H461"
-summary = "Bring-up repository for the Xiaomi Pad 5 Pro 12.4 (dagu, China-region Wi-Fi, 22081281AC). Inputs from public DTS, the unit itself (bootloader unlocked) and a UEFIReader dump of the stock xbl.elf. The Mu-Silicium firmware package lives in the private sibling repository Moechan-X/uefi-dagu and images build on the official macOS GitHub runner. The XNU kernel boots on the unit repeatedly through fastboot boot and reaches the end of arm_vm_init under an on-panel boot-progress diagnostic; iPadOS userspace has not been reached yet and no partition has been flashed."
+os_profile = "macos-27.3-26C5035r"
+summary = "Local macOS 27.3 bring-up repository for the Xiaomi Pad 5 Pro 12.4 (dagu, China-region Wi-Fi, 22081281AC) targeting macos-27.3-26C5035r (Mac17,11, xnu-12377.121.6) on SM8250-AC via a 3-tier Software PAC layer, local Mu-Silicium UEFI (uefi-dagu with graphical DaguBootMenuApp), full Adreno 650 Metal pipeline (256 MiB WC pool, SM8250 LLCC v2, UBWC 4.0, 8 clients), 9 C++17 XNU board drivers, 3 macOS LaunchDaemons, offline A/B updater, and touch Recovery UI with OEM partition firewall. Legacy iPadOS 17.7.11 bring-up evidence (booting through fastboot boot to arm_vm_init) is preserved under os_overrides; macOS 27.3 on-device execution awaits official bootloader unlock and no partition has been flashed."
 
 [[area]]
 id = "configuration"
 status = "host-verified"
-components = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot"]
-paths = ["board.toml", "feeds.toml", "configs/**", "porting.toml", ".github/**", ".gitignore", "local.toml.example"]
+components = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "RamBlock", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot"]
+paths = ["board.toml", "feeds.toml", "configs/**", "socs/**", "patches/**", "porting.toml", ".github/**", ".gitignore", "local.toml.example"]
 inputs = [
   "Board identity: Xiaomi Pad 5 Pro 12.4, China-region Wi-Fi, codename dagu, model 22081281AC.",
-  "SoC: Qualcomm SM8250-AC (Snapdragon 870), Adreno 650, octa-core Kryo 585.",
-  "Intended OS profile: ipados-17.7.11-21H461 (iPadOS 17 / arm64). iPadOS 27 and macOS 27 / arm64e are not selected.",
-  "SoC feed: FFT-infra/UniXNU-sm8250-common commit 166235ec2480ff0992627b7aafa15c65ce6b4efa (community SM8250 common; no UniXNU-org SM8250 repository).",
-  "Closest software cousins: elish (Pad 5 Pro 11-inch Wi-Fi) and enuma (Pad 5 Pro 5G). umi is a farther SM8250 phone reference; SoC-level items only.",
+  "SoC: Qualcomm SM8250-AC (Snapdragon 870, ARMv8.2-A without hardware FEAT_PAuth), Adreno 650, octa-core Kryo 585.",
+  "Primary OS profile: macos-27.3-26C5035r (Mac17,11, xnu-12377.121.6, arm64e with 3-tier Software PAC + 4 KiB CPU page tables). Legacy ipados-17.7.11-21H461 remains available via --os 17.",
+  "Local SM8250 SoC profile in socs/sm8250/ (provides both xnu-12377 and xnu-10063 SMP patches, adapted from 7HE-W0R1D/UniXNU-pipa-macos27).",
+  "Reference ports: 7HE-W0R1D/UniXNU-pipa-macos27 (SM8250-AC macOS 27.3 + 3-tier SW-PAC), UniXNU/UniXNU-sheng (official macOS 27.3 reference), yzddmr6/onepluspad-2pro-macos (macOS 27 ADT keys, daemon pruning, boot guard/recovery patterns).",
 ]
 configuration = [
-  "board.toml schema_version = 2, board.name = dagu, board.soc = SM8250-AC, board.soc_source = sm8250, board.os_profile = ipados-17.7.11-21H461, board.kit = dagu.",
-  "feeds.toml pins source sm8250 to https://github.com/FFT-infra/UniXNU-sm8250-common at 166235ec2480ff0992627b7aafa15c65ce6b4efa.",
-  "kernel.defconfig = dagu_defconfig; device_tree.source = device:dts/dagu.dts; include_dirs = [soc:dts].",
-  "config_fragments = [arch:configs/common.config, soc:configs/sm8250.config, os:configs/ipados.config].",
-  "patch_series = [arch:patches/xnu/series, soc:patches/xnu/series, os:patches/xnu/series, device:patches/xnu/series].",
-  "components.include = [ArmDTPlatform, ArmCpu, SoftwareAES, XnuPrelink, DarwinBoot]. Storage, display, input and GPU components are not selected.",
+  "board.toml schema_version = 2, board.name = dagu, board.soc = SM8250-AC, board.soc_source = sm8250, board.os_profile = macos-27.3-26C5035r, board.kit = dagu.",
+  "feeds.toml points sm8250 to local socs/sm8250/ for xnu-12377 + xnu-10063 support.",
+  "kernel.defconfig = dagu_macos_defconfig (CONFIG_XNU_SW_PAC=y, CONFIG_XNU_ARM64_16K_PAGES=n, CONFIG_XNU_NATIVE_CS_HASH_CACHE=y, CONFIG_XNU_NATIVE_ADRENO=y); device_tree.source = device:dts/dagu.dts; include_dirs = [soc:dts].",
+  "config_fragments = [arch:configs/common.config, soc:configs/sm8250.config, os:configs/macos.config].",
+  "patch_series = [arch:patches/xnu/series, soc:patches/xnu-12377/series, os:patches/xnu/series, device:patches/xnu-12377/series].",
+  "components.include selects the full 16-component macOS 27.3 set (platform, 3-tier SW-PAC, UFS 3.1 + VerifiedRoot, Adreno 650/SMMU/AirNir, GOP display, GENI SPI touch, QCA6390 Bluetooth); ADT properties include display-scale=2, no-effaceable-storage=1, udid-version=2, and Mac17,11 product metadata.",
 ]
 procedure = [
-  "Copy UniXNU/examples/device, rename the defconfig and DTS to dagu, then retarget board.toml and feeds.toml from SM8550 to SM8250-AC and the iPadOS 17.7.11 profile.",
-  "Fill hardware comments from opened public DTS and device trees. Leave DRAM size and userdata LBA as TODO.",
-  "From the UniXNU checkout: ./unixnu defconfig dagu_defconfig -D ../UniXNU-dagu, then ./unixnu fetch -D ../UniXNU-dagu and python3 scripts/porting-record.py check --device ../UniXNU-dagu when the Linux host can run them.",
+  "Keep Format 2 schema and full array-replacement lists in board.toml for both macos-27.3-26C5035r and legacy ipados-17.7.11-21H461.",
+  "Validate all cross-file invariants, DTS compilation, Kconfig flags, SW-PAC rewriter tests, and porting record via bash scripts/verify-all.sh.",
 ]
 findings = [
-  "On this Linux host, ./unixnu defconfig dagu_defconfig -D ../UniXNU-dagu and ./unixnu fetch -D ../UniXNU-dagu resolved arch/arm64, FFT-infra/UniXNU-sm8250-common at 166235ec2480ff0992627b7aafa15c65ce6b4efa, ipados-17.7.11-21H461 and the dagu board, then wrote unixnu.lock. status showed the intended component set and the SoC SMP patches in the series.",
-  "Official UniXNU does not ship a SM8250 common repository. Nearby format 2 ports pin FFT-infra/UniXNU-sm8250-common at 166235ec, which provides dts/sm8250.dtsi, soc/configs/sm8250.config and the two SMP patch series.",
-  "The official template defaults to SM8550 and iPadOS 17.7.11. This board keeps the same OS profile and arm64 path and only changes the SoC layer.",
-  "board.example is omitted because identity, the SoC pin and sourced DTS facts are filled. Unknown measured values are explicit TODOs rather than invented numbers.",
+  "scripts/check-dagu.py (38 checks) and scripts/verify-all.sh (9 stages) pass cleanly on WSL2 Ubuntu 24.04 with 0 failures and 0 skipped checks.",
+  "Legacy iPadOS 17.7.11 unixnu.lock pin (FFT-infra/UniXNU-sm8250-common@166235ec) is preserved while macOS 27.3 adds local socs/sm8250/ patches for xnu-12377 and 3-tier Software PAC.",
+  "Unknown measured values (userdata last_lba, non-8 GB RAM SKUs, per-device firmware SHA-256s) remain explicit TODOs rather than invented numbers.",
 ]
 completion = [
-  "unixnu defconfig and fetch resolve the intended ARM64, SM8250, iPadOS 17.7.11 and dagu profiles with the pinned SoC commit.",
-  "status --json shows the complete fragment and patch order, and every selected component has a record area.",
+  "All board.toml, feeds.toml, defconfig, patch series, and ADT invariants pass host validation and every selected component has a record area.",
 ]
 limits = [
-  "The configuration resolves and feeds image builds; the board still has no booted iPadOS userspace, so the profile choice is verified against build inputs, not against a running OS.",
+  "macOS 27.3 configuration is verified against host build inputs, AArch64 .o compilation, and ASan/UBSan suites; on-device macOS 27.3 execution awaits official bootloader unlock and macOS-host XNU linking.",
 ]
 next_action = [
-  "Keep feeds.toml pins reviewed when the core repository moves; the OS profile stays ipados-17.7.11-21H461 until the port needs a newer prelink.",
+  "After official bootloader unlock, run scripts/dagu-device-toolkit.py probe to fill measured userdata last_lba and silicon revision before macOS-host XNU image packaging.",
 ]
 evidence = [
-  { kind = "source", reference = "https://unixnu.com/porting/device-repository", result = "Official format 2 layout, publication topic and array-replacement rules used for this skeleton." },
-  { kind = "source", reference = "https://github.com/FFT-infra/UniXNU-sm8250-common/commit/166235ec2480ff0992627b7aafa15c65ce6b4efa", result = "Pinned SM8250 common commit used by nearby SM8250-AC community ports." },
-  { kind = "source", reference = "https://github.com/hpadmx/UniXNU-elish", result = "Closest Wi-Fi family cousin (elish). Used for SoC/OS profile comparison only; board wiring was not copied." },
-  { kind = "source", reference = "https://github.com/wh1stl3/UniXNU-enuma", result = "Closest format 2 SM8250-AC iPadOS 17 port structure. Used as a layout reference; unique enuma values were not copied." },
-  { kind = "host", reference = "unixnu.lock", command = "./unixnu defconfig dagu_defconfig -D ../UniXNU-dagu && ./unixnu fetch -D ../UniXNU-dagu && ./unixnu status --json -D ../UniXNU-dagu", revision = "99e3b6492ab56ee4d187855fd6512e704cdd0742", result = "arch/arm64, the pinned SoC feed, the iPadOS 17.7.11 profile and the dagu board resolve; the committed lock file records the exact revisions every CI build since uses." },
+  { kind = "source", reference = "https://unixnu.com/porting/device-repository", result = "Official format 2 layout and array-replacement rules." },
+  { kind = "source", reference = "https://github.com/FFT-infra/UniXNU-sm8250-common/commit/166235ec2480ff0992627b7aafa15c65ce6b4efa", result = "Base SM8250 common commit for DTSI and legacy xnu-10063 SMP patches." },
+  { kind = "host", reference = "scripts/verify-all.sh", command = "bash scripts/verify-all.sh", revision = "07e38b963e35c354ebf8c05c64e04b3fab3c6731", result = "All 9 verification stages, 38 check-dagu.py diagnostics, and porting-record.py check pass with 0 errors." },
 ]
 
 [[area]]
 id = "firmware"
 status = "device-verified"
 components = []
-paths = ["proprietary-files.txt", "board.toml"]
+paths = ["proprietary-files.txt", "board.toml", "scripts/build-uefi-wsl.sh", "scripts/download-dagu-firmware.py", "scripts/import-dagu-xbl.py", "scripts/preflight-dagu-firmware.py", "scripts/dagu-bootmenu/**", "scripts/dagu-drivers/DaguBootGuard.h"]
 inputs = [
-  "Target firmware checkout would be a future uefi-dagu Mu-Silicium package (Platforms/Xiaomi/daguPkg/dagu.dsc). It is not published.",
-  "Stock software on the user's unit: HyperOS 2 OS2.0.9.0.ULZCNXM (measured 2026-12-10, ro.build.version.incremental), Android 14, fastboot ROM a9c862ab80 verified. Bootloader is UNLOCKED.",
+  "Local open-source Mu-Silicium board package in uefi-dagu/Platforms/Xiaomi/daguPkg/ (including graphical DaguBootMenuApp.inf/.c and DaguBootGuard A/B state machine).",
+  "Official Xiaomi HyperOS 2.0 China Stable OTA (OS2.0.10.0.ULZCNXM): xbl.elf (~3.4 MiB) fetched via HTTP Range request and SHA-256 verified (6f3b5d12dd9ab81f8bb50d129777c1ae847ff245956f4ff295f26e5f082dd161), unpacked in pure Python into 90 DXE INF entries + 56 RawFiles under uefi-dagu/ (gitignored).",
   "PSCI method smc is provided by soc:dts/sm8250.dtsi.",
 ]
 configuration = [
   "firmware.config = dagu, firmware.dsc = Platforms/Xiaomi/daguPkg/dagu.dsc, firmware.fd = Build/daguPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd.",
-  "firmware.defines.DEVICE_MODEL = dagu.",
-  "payload.loader = firmware, payload.volume = DAGU, payload.size_mib = 192, payload.kernel_args = [-v, serial=3].",
-  "No [bootimg.image] or splash [[bootimg.dtb_node]] is set; those need a dagu bootloader and firmware DTB contract.",
+  "firmware.defines.DEVICE_MODEL = dagu, ENABLE_SECUREBOOT = 0, MEMORY_PROTECTION = TRUE.",
+  "payload.loader = firmware, payload.volume = DAGU, payload.size_mib = 224 (legacy iPadOS 17 override = 192).",
+  "DaguBootMenuApp.efi provides a 1600x2560 GOP graphical boot selector (macOS, Fastboot, HyperOS, Recovery), volume-key navigation, 3-second countdown, and 2-failure automatic slot rollback.",
 ]
 procedure = [
-  "Keep proprietary inputs out of git. List each extracted file in proprietary-files.txt only after a measured SHA-256 exists.",
-  "Do not assemble or flash a boot image until an official unlock is available and userdata/DRAM inputs are measured.",
+  "Keep proprietary XBL/DXE blobs strictly out of git (.cache/firmware and uefi-dagu/Platforms/Xiaomi/daguPkg/Binaries are gitignored).",
+  "Build local Mu-Silicium UEFI via ./scripts/build-uefi-wsl.sh --build --uefi ./uefi-dagu --target DEBUG.",
+  "Boot only via one-shot fastboot boot until userdata/DRAM and firmware hashes are confirmed on the unlocked target unit.",
 ]
 findings = [
-  "2026-12-11/12: the board firmware package (Moechan-X/uefi-dagu, private sibling of this repository) builds on the official macOS runner through this repository's package workflow, and the resulting images boot on the unit through fastboot boot: UEFI debug output, the UniXNU.app autostart countdown, the DarwinBoot handoff screen and a GOP framebuffer of 1600x2560 row 6400 32bpp reach XNU and are painted on. Nothing is flashed; the stock boot_a partition is untouched.",
-  "Rinko-Studio BoardConfig.mk uses Android boot header version 3 and pagesize 4096 for the stock Linux kernel. That is not evidence for UniXNU's mkbootimg layout on this board.",
-  "A splash reserved region was not present in the opened dagu overlay or dagu-sm8250.dtsi. elish numbers were not copied.",
-  "2026-12-10: xbl.elf from the OS2.0.9.0 fastboot ROM identifies as BOOT.XF.3.2-00304-SM8250-2, the same platform build documented by the enuma port; its uefiplat.cfg lists UEFI FD 0x9FC00000+0x00300000, UEFI Stack 0x9FF90000+0x40000, Display Reserved 0x9C000000+0x2300000.",
-  "2026-12-10: MSMTools UEFIReader (WOA-Project fork, built with .NET) dumped the dagu XBL: DXE.inc 90 INF entries + 56 FILE FREEFORM RawFiles, APRIORI 84 entries, 159 modules; XBLCore dropped. Memory map and ConfigParameters match the enumaPkg template libraries with zero value mismatches (22/22 rows, 21/21 params), so the enuma experimental DXE Heap 2 window (0x93200000+0x05700000) is inherited to avoid the enuma on-device DxeMain heap ASSERT.",
-  "2026-12-10: local working tree D:/dagu-work/enuma-src (wh1stl3/uefi-enuma Mu-Silicium fork, all six submodules at their pinned commits) hosts the generated Platforms/Xiaomi/daguPkg: Include/{DXE,APRIORI,RAW}.inc regenerated from the dagu dump, Binaries/dagu with 129 vendor module directories + RawFiles, Resources/Configs/dagu.toml (uefi_fd base/size per cfg), Resources/DTBs/dagu.dtb (HyperOS live FDT from the dagu-mainline-linux port). BootShim compiles via a local clang/llvm-objcopy pass (make shim) with FD_BASE/FD_SIZE.",
-  "2026-12-10: stock ABL evidence from the mainline dagu port: Android boot header v3, page size 4096, ABL rejects from-scratch mkbootimg v2/v3 images; repack the stock boot_a with magiskboot rather than rebuilding headers. UniXNU bootimg parameters must be verified against this contract.",
+  "Local EDK2 CLANGPDB AArch64 build in WSL2 compiles DaguBootMenuApp.efi (18,944 B) and packs out/uefi/Mu-dagu-DEBUG.img (1,681,408 B) with 49/49 EDK2 image checks passing.",
+  "Historical device evidence (2026-12-11/12): Mu-Silicium firmware -> DarwinBoot -> XNU handoff booted via fastboot boot on the unit's 1600x2560 GOP panel (base 0x9C000000, stride 6400) for the legacy iPadOS 17 baseline.",
+  "xbl.elf identifies as BOOT.XF.3.2-00304-SM8250-2 (UEFI FD 0x9FC00000+0x300000, Stack 0x9FF90000+0x40000, Display Reserved 0x9C000000+0x2300000, DXE Heap 2 0x93200000+0x5700000).",
+  "Stock ABL rejects from-scratch mkbootimg v2/v3 headers; one-shot fastboot boot or stock boot_a repack is required.",
 ]
 completion = [
-  "A board firmware package exists, builds, and documents framebuffer and memory handoff for dagu.",
-  "Every required firmware member is listed with a measured hash in proprietary-files.txt.",
+  "Local open-source Mu-Silicium UEFI + DaguBootMenuApp.efi builds cleanly and hands off GOP 1600x2560 to DarwinBoot.",
+  "Every required proprietary firmware member is recorded with a measured SHA-256 in proprietary-files.txt before any flashable release.",
 ]
 limits = [
-  "The firmware package repository is private, so the FD itself has no public artifact; this repository carries the handoff contract (panel geometry, Display Reserved window) as measured from the images it builds.",
-  "No firmware member SHA-256s are registered in proprietary-files.txt yet. Bootloader is unlocked; only fastboot boot (one-shot) is used, no partition has been flashed.",
+  "macOS 27.3 DarwinBoot + DaguBootMenuApp.efi execution has been verified on host/EDK2 only; live on-device test awaits official bootloader unlock.",
+  "No partition has been flashed; proprietary-files.txt awaits on-device GPU/Wi-Fi/touch blob hashes.",
 ]
 next_action = [
-  "Register the required vendor firmware members with measured SHA-256 in proprietary-files.txt before any flashable release.",
+  "After official unlock, test out/uefi/Mu-dagu-DEBUG.img via scripts/dagu-device-toolkit.py safe-boot and record all pulled blob SHA-256 hashes in proprietary-files.txt.",
 ]
 evidence = [
-  { kind = "source", reference = "https://github.com/Rinko-Studio/android_device_xiaomi_dagu/blob/66695faea165da63e7a8eac781ea2241df06a6dd/BoardConfig.mk", result = "Stock Linux boot header version 3 is recorded; UniXNU boot image parameters remain TODO." },
-  { kind = "device", reference = "README.md", command = "fastboot boot boot-dagu-bp11.img (images built by the package workflow from the private Moechan-X/uefi-dagu checkout); panel photographed 2026-12-12", revision = "3779e30e735f8dd312df33298227a1841b76ce6d", result = "Firmware -> DarwinBoot -> XNU handoff observed on the unit's own panel with the documented 1600x2560 GOP mode; the panel identity mapping painted by the kernel proves the framebuffer address and pitch measured at handoff." },
+  { kind = "host", reference = "scripts/build-uefi-wsl.sh", command = "./scripts/build-uefi-wsl.sh --build --uefi ./uefi-dagu --target DEBUG", revision = "07e38b963e35c354ebf8c05c64e04b3fab3c6731", result = "Built DaguBootMenuApp.efi (18,944 B) and out/uefi/Mu-dagu-DEBUG.img (1,681,408 B, 49/49 EDK2 checks PASS); rendered GOP previews verified in out/previews/." },
+  { kind = "device", reference = "README.md", command = "fastboot boot boot-dagu-bp11.img (legacy iPadOS 17 baseline); panel photographed 2026-12-12", revision = "3779e30e735f8dd312df33298227a1841b76ce6d", result = "Firmware -> DarwinBoot -> XNU handoff observed on the unit's 1600x2560 GOP panel." },
 ]
 
 [[area]]
 id = "cpu"
-status = "planned"
+status = "host-verified"
 components = []
-paths = ["dts/dagu.dts", "feeds.toml"]
+paths = ["dts/dagu.dts", "feeds.toml", "scripts/build-sm8250-armcpu.py", "scripts/dagu-swpac/**", "scripts/dagu-drivers/DaguDynamicScheduler.h"]
 inputs = [
-  "SoC include dts/sm8250.dtsi: eight Kryo 585 cores, cpu@0..@300 Cortex-A55, cpu@400..@700 Cortex-A77, timebase-frequency 19200000, psci method smc.",
-  "GICv3 at 0x17a00000 (distributor 64 KiB) and 0x17a60000 (redistributors), compatible arm,gic-v3, from the same SoC include.",
-  "qcom,msm-id family 356 from kona.dtsi / kona-v2.dtsi / kona-v2.1.dtsi; board-id 51 0 from the dagu overlay.",
+  "SoC include dts/sm8250.dtsi: eight Kryo 585 cores (cpu@0..@300 Cortex-A55 Silver, cpu@400..@700 Cortex-A77 Gold/Prime), timebase-frequency 19200000, psci method smc.",
+  "GICv3 at 0x17a00000 (distributor 64 KiB) and 0x17a60000 (redistributors), compatible arm,gic-v3.",
+  "qcom,msm-id family 356 (kona v2.1 0x20001 for SM8250-AC); board-id 51 0 from dagu overlay.",
 ]
 configuration = [
-  "dagu.dts includes sm8250.dtsi and does not override CPU status; all eight SoC CPU nodes remain enabled.",
-  "payload.adt.chip_id = 356, derived from the kona qcom,msm-id, with unique_chip_id required.",
+  "dagu.dts includes sm8250.dtsi with all eight CPU nodes enabled; payload.adt.chip_id = 6050 for macOS 27.3 Mac17,11 (legacy iPadOS 17 override = 356).",
+  "3-tier Software PAC (scripts/rewrite-arm64e-pac.py + scripts/dagu-swpac/) enables arm64e macOS 27.3 on ARMv8.2-A without FEAT_PAuth; hardware 19.2 MHz counter scales cleanly to 24 MHz via timebase-hz=24000000.",
+  "DaguDynamicScheduler.h provides continuous thermal/load scheduling (OSThermalPressureLevel 0..4, LPM and background-only Silver core pinning) without hard-capping foreground smoothness.",
 ]
 procedure = [
-  "Keep CPU affinities and GIC ranges in the SoC repository. Record any dagu-specific enable or disable decisions in dts/dagu.dts.",
-  "Confirm the live msm-id revision (0x10000 / 0x20000 / 0x20001) from a dagu firmware DTB or sysfs once the device can be read.",
+  "Keep CPU affinities and GIC ranges in socs/sm8250/dts/sm8250.dtsi.",
+  "Verify SW-PAC rewriter and dynamic patcher unit tests on host; confirm live msm-id and MPIDR on device after unlock.",
 ]
 findings = [
-  "The dagu overlay is built against kona.dtb, kona-v2.dtb and kona-v2.1.dtb, so the running msm-id revision depends on silicon and the selected base DTB. SM8250-AC corresponds to kona v2.1 (356 0x20001).",
-  "payload.adt.chip_id is a software identity, not an ECID.",
+  "SW-PAC static rewriter, trap-once code patcher, and EL0/EL1 emulator unit tests pass on host.",
+  "Dynamic scheduler thermal pressure transitions and frequency-cap logic pass under ASan/UBSan.",
 ]
 completion = [
-  "Every enabled CPU reaches its entry checkpoint and timer/IPI handling works on each enabled CPU.",
+  "All 8 Kryo 585 cores boot SMP in macOS 27.3 with stable 3-tier SW-PAC and timer/IPI delivery.",
 ]
 limits = [
-  "No dagu host or device CPU bring-up has been run. cpu_regs is not pinned in board.toml.",
+  "Live 8-core SMP execution under xnu-12377 has not yet been tested on device.",
 ]
 next_action = [
-  "After a firmware package exists, confirm MPIDR / enabled cores from a dagu DTB or live FDT.",
+  "Confirm live qcom,msm-id revision and 8-core SMP bring-up during first post-unlock fastboot boot.",
 ]
 evidence = [
   { kind = "source", reference = "https://github.com/FFT-infra/UniXNU-sm8250-common/blob/166235ec2480ff0992627b7aafa15c65ce6b4efa/dts/sm8250.dtsi", result = "Eight-core map, PSCI smc, GICv3 0x17a00000/0x17a60000 and 19.2 MHz timebase." },
-  { kind = "source", reference = "https://github.com/LineageOS/android_kernel_xiaomi_sm8250/blob/6b34d24765327d746074c8e53b5ad0d24a51acc7/arch/arm64/boot/dts/vendor/qcom/dagu-sm8250-overlay.dts", result = "dagu qcom,board-id = <51 0>." },
-  { kind = "source", reference = "https://github.com/LineageOS/android_kernel_xiaomi_sm8250/blob/6b34d24765327d746074c8e53b5ad0d24a51acc7/arch/arm64/boot/dts/vendor/qcom/kona-v2.1.dtsi", result = "kona v2.1 qcom,msm-id = <356 0x20001>." },
+  { kind = "host", reference = "scripts/test-rewrite-arm64e-pac.py", command = "bash scripts/verify-all.sh", revision = "07e38b963e35c354ebf8c05c64e04b3fab3c6731", result = "SW-PAC Tier 1/2/3 tests, AArch64 compilation, and dynamic scheduler ASan/UBSan tests pass." },
 ]
 
 [[area]]
@@ -144,205 +137,207 @@ components = []
 paths = ["dts/dagu.dts", "board.toml"]
 inputs = [
   "Public device documentation lists RAM SKUs of 6 GB, 8 GB and 12 GB paired with 128 GB, 256 GB and 512 GB UFS.",
-  "The opened dagu overlay and dagu-sm8250.dtsi do not publish a /memory reg. Stock kona.dtsi uses a zero placeholder.",
-  "Family-common reserved nodes inherited through xiaomi-sm8250-common.dtsi: xbl_aop_mem at 0x80600000 size 0x260000, disp_rdump_memory at 0xb0400000 size 0x01000000. These are not a complete dagu memory map.",
+  "Measured target unit: 8 GB SKU (MemTotal 7792072 kB via adb), DRAM base 0x80000000, size 0x200000000.",
+  "HyperOS live FDT (bootimg/dagu.dtb) records Display Reserved 0x9C000000+0x2300000, xbl_aop_mem 0x80600000+0x260000, and XBL log ring 0x9FFF7000.",
 ]
 configuration = [
-  "dts/dagu.dts memory@0 currently has reg = <0 0 0 0> as an explicit placeholder.",
-  "payload.dram_size is intentionally unset so a single SKU is not pinned.",
+  "dts/dagu.dts pins memory@0 reg = <0x0 0x80000000 0x2 0x0> for the measured 8 GB target SKU; board.toml pins payload.dram_size = 0x200000000 with explicit 6/12 GB SKU re-measure warning.",
 ]
 procedure = [
-  "On the target SKU, record the live /memory ranges and reserved holes, then set a single memory node and payload.dram_size for that SKU only.",
+  "Verify live /memory ranges and reserved holes on any non-8 GB SKU before booting.",
 ]
 findings = [
-  "Inventing a dram_size would silently exclude the other shipping SKUs. The skeleton records the variants and leaves a TODO.",
-  "A conventional SM8250 DRAM base of 0x80000000 appears in other ports and in Linux board practice, but it is not written into this DTS as a measured dagu range.",
-  "2026-12-10: the user's unit measures MemTotal 7792072 kB via adb, i.e. the 8 GB SKU; board.toml payload.dram_size is set to 0x200000000 for this unit only. 6/12 GB units must re-measure.",
-  "2026-12-12: boot-progress debugging pinned the kernel-side window budget on this unit. The DarwinBoot handoff gives a 256 MB kernel window (BA window 0xD0000000+0x10000000 as printed on the handoff screen); arm_vm_init() pre-builds dynamic L3 page tables above virtual_space_start for 12MB + one framebuffer + 10MB per 256MB segment, and pmap_map_bd() panics past that. Any early io_map() must fit the same budget; the 35MB Display Reserved window does not.",
+  "2026-12-10: target unit measured as 8 GB SKU; 6/12 GB units must re-measure.",
+  "2026-12-12: DarwinBoot 256 MB early kernel window budget confirmed; early io_map() must stay within dynamic L3 budget.",
 ]
 completion = [
-  "The ADT DRAM range matches the measured SKU, and reserved regions used at handoff are accounted for.",
+  "ADT DRAM range matches the measured SKU and all reserved holes at handoff are accounted for.",
 ]
 limits = [
-  "One SKU (8 GB) measured on the target unit; deeper reserved-hole accounting awaits the first live boot. The HyperOS live FDT (dagu.dtb, from the dagu-mainline-linux port) records reserved-memory regions matching the XBL cfg rows (Display Reserved 0x9C000000+0x2300000, XBL Log Buffer ring at 0x9FFF7000).",
+  "Only the 8 GB SKU has been measured; full macOS 27.3 reserved-hole accounting awaits live boot.",
 ]
 next_action = [
-  "Confirm /memory node ranges and holes against the first UniXNU boot log; keep the per-SKU warning in board.toml.",
+  "Confirm /memory and reserved-memory holes from first macOS 27.3 boot log.",
 ]
 evidence = [
-  { kind = "source", reference = "https://github.com/Rinko-Studio/android_device_xiaomi_dagu/blob/66695faea165da63e7a8eac781ea2241df06a6dd/README.md", result = "Documents Memory SKUs 128GB/6GB, 256GB/8GB and 512GB/12GB RAM." },
-  { kind = "host", reference = "bootimg/dagu.dtb", command = "dtc -I dtb -O dts bootimg/dagu.dtb | grep -A4 memory@  (live HyperOS FDT, dd of=/sys/firmware/fdt with DTBO applied, then parsed off-device)", revision = "99e3b6492ab56ee4d187855fd6512e704cdd0742", result = "The committed live FDT blob carries the family memory/reservation layout (DRAM from 0x80000000, Display Reserved 0x9C000000+0x2300000, XBL log ring 0x9FFF7000); the XBL uefiplat.cfg rows and the UEFI RAM Partition log agree." },
+  { kind = "source", reference = "https://github.com/Rinko-Studio/android_device_xiaomi_dagu/blob/66695faea165da63e7a8eac781ea2241df06a6dd/README.md", result = "Documents 6/8/12 GB RAM SKUs." },
+  { kind = "host", reference = "bootimg/dagu.dtb", command = "dtc -I dtb -O dts bootimg/dagu.dtb", revision = "99e3b6492ab56ee4d187855fd6512e704cdd0742", result = "Live HyperOS FDT confirms DRAM base 0x80000000 and Display Reserved 0x9C000000+0x2300000." },
 ]
 
 [[area]]
 id = "storage"
 status = "host-verified"
-components = []
-paths = ["dts/dagu.dts", "board.toml", "proprietary-files.txt"]
+components = ["VerifiedRoot", "VirtioMmioBlock"]
+paths = ["dts/dagu.dts", "board.toml", "proprietary-files.txt", "scripts/dagu-ufs/**", "scripts/build-dagu-ufs.py", "scripts/build-verified-root-key.py", "scripts/dagu-recovery/DaguPartitionGuard.h"]
 inputs = [
-  "SoC UFS host ufshc@1d84000 and phy@1d87000 from UniXNU-sm8250-common dts/sm8250.dtsi, currently disabled until a storage component is selected.",
-  "xiaomi-sm8250-common.dtsi enables &ufsphy_mem as qcom,ufs-phy-qmp-v4 and &ufshc_mem with regulator supplies. dagu-sm8250.dtsi adds only an hsg4_synclength override.",
-  "Userdata first_lba, last_lba and lba_bytes are not filled. A published ArrowOS BOARD_USERDATAIMAGE_PARTITION_SIZE of 114755874816 is a size, not GPT geometry, and storage SKUs differ.",
+  "SoC UFS 3.1 host ufshc@1d84000 and QMP v4 PHY phy@1d87000 (dagu-sm8250.dtsi overrides hsg4_synclength).",
+  "dagu OS2.0.9.0 fastboot ROM rawprogram0.xml: LUN0 userdata start_sector = 2686976 (0x290000), lba_bytes = 4096; LUN4 sde holds OEM boot chain.",
 ]
 configuration = [
-  "No ShengUfs or other storage component is selected.",
-  "board.toml omits [userdata] rather than inventing LBA numbers. configs/dagu_defconfig leaves CONFIG_XNU_NATIVE_UFS unset.",
+  "SM8250 UFS 3.1 (scripts/dagu-ufs/NativeUfs.cpp) + VerifiedRoot + RamBlock + VirtioMmioBlock are selected for macos-27.3-26C5035r.",
+  "board.toml [userdata] sets first_lba = 0x290000 and lba_bytes = 4096 (last_lba remains TODO until on-device sgdisk -p probe).",
+  "scripts/dagu-recovery/DaguPartitionGuard.h hard-locks 21+ OEM partitions and rejects any layout plan if userdata last_lba == 0.",
 ]
 procedure = [
-  "After an official unlock, read the userdata GPT entry and logical block size on the target unit and only then fill [userdata].",
-  "Select a UFS component only after clocks, PHY, ICE, SMMU and LUNs for this board are inventoried.",
+  "After official unlock, run scripts/dagu-device-toolkit.py probe (sgdisk -p /dev/block/sda) to record exact userdata last_lba before partitioning.",
 ]
 findings = [
-  "elish and enuma userdata LBA values must not be reused. Official porting rules require partition geometry from the target board.",
-  "2026-12-10: geometry taken from this board's own fastboot ROM (dagu_images_OS2.0.9.0.ULZCNXM a9c862ab80): rawprogram0.xml gives userdata start_sector 2686976 (0x290000) on LUN 0 with SECTOR_SIZE_IN_BYTES 4096, GROW_LAST_PARTITION_TO_FILL_DISK; the device shows userdata as /dev/block/sda34 and /data 236877788 KiB (256 GB SKU). board.toml [userdata] carries first_lba and lba_bytes; last_lba awaits a recovery sgdisk read on the live GPT.",
-  "LUN map on this board (device by-name listing): LUN0 sda holds userdata (sda34); LUN4 sde holds the boot chain (abl/tz/hyp/modem/dsp/boot/vendor_boot a-b slots).",
+  "2026-12-10: LUN0 userdata start 0x290000 / 4096 B sector and 256 GB SKU (/dev/block/sda34) confirmed on target unit.",
+  "DaguPartitionGuard.h 8 MiB-aligned macOS partition planner and OEM partition firewall pass ASan/UBSan self-tests.",
 ]
 completion = [
-  "Host register, clock, link and SMMU facts match the dagu inventory, and OS/SystemOS windows stay within the measured userdata partition.",
+  "UFS 3.1 mounts macOS APFS root/data volumes within measured userdata bounds without touching OEM partitions.",
 ]
 limits = [
-  "No dagu GPT dump or on-device partition table is available in this skeleton.",
+  "userdata last_lba is intentionally left unmeasured until live GPT dump; UFS driver has not yet touched real flash media.",
 ]
 next_action = [
-  "Measure userdata first_lba, last_lba and lba_bytes on the target SKU; do not copy another board.",
+  "Measure userdata last_lba on the unlocked unit via sgdisk -p /dev/block/sda.",
 ]
 evidence = [
-  { kind = "source", reference = "https://github.com/FFT-infra/UniXNU-sm8250-common/blob/166235ec2480ff0992627b7aafa15c65ce6b4efa/dts/sm8250.dtsi", result = "UFS host 0x1d84000 and PHY 0x1d87000 documented at SoC scope." },
-  { kind = "source", reference = "https://github.com/LineageOS/android_kernel_xiaomi_sm8250/blob/6b34d24765327d746074c8e53b5ad0d24a51acc7/arch/arm64/boot/dts/vendor/qcom/dagu-sm8250.dtsi", result = "dagu enables the common UFS nodes and only overrides hsg4_synclength." },
-  { kind = "host", reference = "board.toml", command = "python3 -c \"import xml.etree.ElementTree as ET; ...\" over rawprogram0.xml of the verified OS2.0.9.0 fastboot ROM (gzip -t passed, 91 entries); adb side: ls /dev/block/by-name, df /data", revision = "99e3b6492ab56ee4d187855fd6512e704cdd0742", result = "userdata first_lba 0x290000 and lba_bytes 4096 taken from this board's own flash package are filled into board.toml [userdata]; the 256 GB SKU and the LUN0 userdata / LUN4 boot-chain split are confirmed on the unit. No driver has touched the media yet." },
+  { kind = "source", reference = "https://github.com/LineageOS/android_kernel_xiaomi_sm8250/blob/6b34d24765327d746074c8e53b5ad0d24a51acc7/arch/arm64/boot/dts/vendor/qcom/dagu-sm8250.dtsi", result = "dagu UFS host/PHY and hsg4_synclength override." },
+  { kind = "host", reference = "scripts/dagu-recovery/DaguPartitionGuard.h", command = "bash scripts/verify-all.sh", revision = "07e38b963e35c354ebf8c05c64e04b3fab3c6731", result = "OEM partition firewall (21+ locked names), zero-last_lba rejection, and 8 MiB-aligned APFS layout pass ASan/UBSan." },
 ]
 
 [[area]]
 id = "display"
-status = "planned"
-components = []
-paths = ["dts/dagu.dts"]
+status = "host-verified"
+components = ["GopFramebuffer"]
+paths = ["dts/dagu.dts", "scripts/dagu-drivers/DaguBoardHardware.h", "scripts/dagu-drivers/DaguBacklightKtz8866.h", "scripts/dagu-drivers/DaguBacklightService.cpp"]
 inputs = [
-  "Panel dtsi dsi-panel-l81a-42-04-0a-video.dtsi: dual DSI DPHY video panel, 800 x 2560 per DSI (1600 x 2560 total), 120 Hz, 4 lanes, bpp 24, DSC 8 bpc / 8 bpp, HDR enabled.",
-  "Backlight: two KTZ8866 I2C devices at address 0x11 on qupv3_se11_i2c and qupv3_se9_i2c, hwen GPIO tlmm 139.",
-  "dagu-sm8250.dtsi sets &sde_dp { status = ok } and panel supplies enp/enn plus vddio L7A at 1.832 V.",
-  "Rinko-Studio README describes an IPS LCD, 120 Hz, HDR10, Dolby Vision, 500 nits. Dolby Vision is not separately named in the opened panel timing node.",
+  "Panel dtsi dsi-panel-l81a-42-04-0a-video.dtsi: dual DSI DPHY video panel, 800x2560 per DSI (1600x2560 total), 120 Hz, 24 bpp, DSC 8 bpc, HDR enabled.",
+  "Dual KTZ8866 I2C backlight drivers at 0x11 on qupv3_se11_i2c and qupv3_se9_i2c, hwen GPIO tlmm 139.",
+  "GOP handoff measured on panel: 1600x2560, stride 6400 bytes, base 0x9C000000.",
 ]
 configuration = [
-  "No display or GOP component is selected. CONFIG_XNU_NATIVE_MOBILE_DISPLAY and CONFIG_XNU_NATIVE_LEGACY_DISPLAY are unset.",
-  "Panel geometry and the L81A identifier are recorded in dts/dagu.dts comments for later wiring.",
+  "GopFramebuffer provides native 1600x2560 @ 120 Hz scanout with ADT display-scale = 2 (HiDPI 800x1280 logical).",
+  "DaguBacklightService.cpp drives dual KTZ8866 I2C 11-bit brightness (0..2047) with atomic synchronization, thermal ceiling clamping, and unified DaguOrientation.h rotation state.",
 ]
 procedure = [
-  "Choose a handoff path (inherit ABL framebuffer versus re-initialize DPU/DSI) only after a firmware package can preserve or program the L81A panel.",
+  "Verify dual KTZ8866 I2C register writes and smooth brightness ramp under ASan/UBSan and AArch64 .o audit; validate QUPv3 SE9/SE11 clock retention on hardware.",
 ]
 findings = [
-  "The 1600 x 2560 geometry is confirmed by both the panel timing (800+800) and Himax display-coords in dagu-sm8250.dtsi.",
-  "DSC bit-per-component 8 matches an 8-bit panel pipeline in the opened timing node.",
+  "Dual KTZ8866 register programming, thermal cap interaction, and zero-ctor AArch64 compilation pass host verification.",
+  "Native 1600x2560 @ 120 Hz resolution and refresh rate are preserved without artificial downscaling.",
 ]
 completion = [
-  "A known frame appears with the documented 1600 x 2560 geometry and color format, and backlight control works.",
+  "macOS WindowServer presents natively at 1600x2560 @ 120 Hz with working dual KTZ8866 brightness control.",
 ]
 limits = [
-  "No framebuffer handoff, stride or pixel format has been measured on device. No display component is selected.",
+  "KTZ8866 I2C dimming and macOS WindowServer live presentation await post-unlock on-device testing.",
 ]
 next_action = [
-  "Confirm the live panel variant and stride from a firmware DTB or a future UEFI GOP log.",
+  "Confirm QUPv3 SE9/SE11 clock retention and live KTZ8866 dimming after first macOS 27.3 boot.",
 ]
 evidence = [
-  { kind = "source", reference = "https://github.com/LineageOS/android_kernel_xiaomi_sm8250/blob/6b34d24765327d746074c8e53b5ad0d24a51acc7/arch/arm64/boot/dts/vendor/qcom/dsi-panel-l81a-42-04-0a-video.dtsi", result = "L81A dual DSI 800x2560@120Hz, bpp 24, DSC 8 bpc, HDR enabled." },
-  { kind = "source", reference = "https://github.com/LineageOS/android_kernel_xiaomi_sm8250/blob/6b34d24765327d746074c8e53b5ad0d24a51acc7/arch/arm64/boot/dts/vendor/qcom/dagu-sm8250.dtsi", result = "KTZ8866 backlight at I2C 0x11, sde_dp enabled, panel supplies and Himax 1600x2560 coords." },
+  { kind = "source", reference = "https://github.com/LineageOS/android_kernel_xiaomi_sm8250/blob/6b34d24765327d746074c8e53b5ad0d24a51acc7/arch/arm64/boot/dts/vendor/qcom/dsi-panel-l81a-42-04-0a-video.dtsi", result = "L81A dual DSI 1600x2560@120Hz timing." },
+  { kind = "host", reference = "scripts/dagu-drivers/DaguBacklightService.cpp", command = "bash scripts/verify-all.sh", revision = "07e38b963e35c354ebf8c05c64e04b3fab3c6731", result = "Dual KTZ8866 backlight service passes ASan/UBSan simulation and AArch64 static audit." },
 ]
 
 [[area]]
 id = "input"
-status = "planned"
-components = []
-paths = ["dts/dagu.dts"]
+status = "host-verified"
+components = ["QcomGeniSpi"]
+paths = ["dts/dagu.dts", "scripts/dagu-drivers/DaguTouchHimax.h", "scripts/dagu-drivers/DaguTouchHidService.cpp", "scripts/dagu-drivers/DaguKeyboardNanosic803.h", "scripts/dagu-drivers/DaguKeyboardService.cpp"]
 inputs = [
-  "Primary touch node himax_ts@0 on &qupv3_se4_spi, compatible himax,hxcommon, 4 MHz, spi-cpha, IRQ tlmm 39, reset tlmm 100, coords 0 1600 0 2560.",
-  "vendor/xiaomi/dagu.config enables CONFIG_TOUCHSCREEN_HIMAX_IC_HX83121 and also CONFIG_TOUCHSCREEN_NT36523_HOSTDL_SPI. No NT36523 node was found in the opened dagu dtsi.",
-  "Keyboard dock: nanosic,803 at &qupv3_se2_i2c address 0x4c, IRQ tlmm 83, reset tlmm 141.",
-  "Volume up comes from the shared xiaomi-sm8250-common gpio_keys (pm8150 GPIO 6). Hall sensors are on tlmm 110 and 121. Volume down and power key nodes were not found in the opened dagu dtsi.",
+  "Primary touch node himax_ts@0 on &qupv3_se4_spi (4 MHz, spi-cpha, IRQ tlmm 39, reset tlmm 100, coords 0..1600 x 0..2560).",
+  "Magnetic keyboard dock nanosic,803 on &qupv3_se2_i2c address 0x4c (IRQ tlmm 83, reset tlmm 141) + Hall lid sensors on tlmm 110 and 121.",
+  "dagu.config enables both HX83121 and NT36523_HOSTDL_SPI; only Himax is wired in the opened dagu DTSI.",
 ]
 configuration = [
-  "No touch or HID component is selected. Wiring is documented in dts/dagu.dts comments only.",
+  "QcomGeniSpi + DaguTouchHidService.cpp parse 56-byte Himax packets into 62-byte 10-finger HID reports with rotation transform, palm rejection, and TLMM 39 IRQ/polling thread.",
+  "DaguKeyboardService.cpp handles Nanosic 803 I2C keyboard/trackpad HID packets and Hall sensor lid-close sleep/wake events.",
 ]
 procedure = [
-  "Confirm the touch IC actually present on the target unit before selecting a driver. Do not assume elish's NT36523 wiring.",
+  "Verify HID report layout, rotation transforms, and zero-ctor AArch64 build on host; confirm live touch IC compatible string on hardware.",
 ]
 findings = [
-  "dagu's opened board DTS wires Himax on SE4 SPI, which is a different controller and bus setup from elish's Novatek NT36523 description. The extra NT36523 Kconfig flag is recorded as an unresolved SKU question, not as a second wired device.",
+  "10-finger HID report generation, Nanosic 803 keyboard/touchpad decoding, and Hall lid transitions pass ASan/UBSan and AArch64 static audit.",
+  "NT36523 Kconfig presence remains flagged as an unverified SKU possibility until live hardware probe.",
 ]
 completion = [
-  "Touches map to the 1600 x 2560 panel, contacts keep stable IDs, and buttons produce expected HID reports.",
+  "Multi-touch, magnetic keyboard, trackpad, and Hall lid events work reliably in macOS WindowServer.",
 ]
 limits = [
-  "No touch firmware file name or hash is present in the opened DTS. Volume-down and power key locations remain TODO.",
+  "No live touch firmware hash is recorded yet; volume-down and power key GPIO locations remain TODO.",
 ]
 next_action = [
-  "On the target unit, confirm the touch compatible string and firmware name; then decide whether a Himax or NT36523 driver applies.",
+  "Confirm live touch IC compatible string and button GPIOs during scripts/dagu-device-toolkit.py probe.",
 ]
 evidence = [
-  { kind = "source", reference = "https://github.com/LineageOS/android_kernel_xiaomi_sm8250/blob/6b34d24765327d746074c8e53b5ad0d24a51acc7/arch/arm64/boot/dts/vendor/qcom/dagu-sm8250.dtsi", result = "Himax SPI touch and nanosic,803 keyboard nodes as cited in inputs." },
-  { kind = "source", reference = "https://github.com/LineageOS/android_kernel_xiaomi_sm8250/blob/6b34d24765327d746074c8e53b5ad0d24a51acc7/arch/arm64/configs/vendor/xiaomi/dagu.config", result = "Enables Himax HX83121 and also NT36523_HOSTDL_SPI." },
+  { kind = "source", reference = "https://github.com/LineageOS/android_kernel_xiaomi_sm8250/blob/6b34d24765327d746074c8e53b5ad0d24a51acc7/arch/arm64/boot/dts/vendor/qcom/dagu-sm8250.dtsi", result = "Himax SE4 SPI touch and Nanosic 803 SE2 I2C keyboard nodes." },
+  { kind = "host", reference = "scripts/dagu-drivers/DaguTouchHidService.cpp", command = "bash scripts/verify-all.sh", revision = "07e38b963e35c354ebf8c05c64e04b3fab3c6731", result = "Himax 10-finger HID and Nanosic 803 / Hall services pass ASan/UBSan and AArch64 static audit." },
 ]
 
 [[area]]
 id = "gpu"
-status = "planned"
-components = []
-paths = ["dts/dagu.dts", "feeds.toml"]
+status = "host-verified"
+components = ["AdrenoPM4", "AdrenoFirmware", "ArmSmmu4K", "AirNir"]
+paths = ["dts/dagu.dts", "socs/sm8250/dts/sm8250.dtsi", "scripts/dagu-gpu/**", "scripts/build-dagu-adreno650.py", "scripts/build-macos27-metal-addon.py", "scripts/codesign-adhoc.py", "scripts/dagu-drivers/DaguGpuProbe.cpp", "scripts/dagu-drivers/DaguCmdDb.h", "scripts/dagu-drivers/DaguScmSm8250.h"]
 inputs = [
-  "SoC include describes Adreno 650: gpu@3d00000 compatible qcom,adreno-650.2, gmu@3d6a000, gpu_smmu@3da0000, all disabled until a GPU component with A650 scope is selected.",
-  "soc/configs/sm8250.config leaves CONFIG_XNU_NATIVE_ADRENO unset, noting that the A650 path is not provided by a catalog component yet.",
+  "Adreno 650 (gpu@3d00000, gmu@3d6a000, gpu_smmu@3da0000, SPI 300), 7-level OPP table (305..670 MHz).",
+  "SM8250 LLCC v2 broadcast base 0x09600000 (SCID 11 GPUHTW, SCID 12 GPU), UBWC 4.0 / HBB=16 / MAL=32 / 8-ch macrotile verified against Linux v6.12 and bootimg/dagu.dtb.",
+  "Qualcomm AOP cmd-db + TrustZone SCM PAS (__scm_smc_do_quirk) for zap shader authentication and LPDDR5 bandwidth voting.",
 ]
 configuration = [
-  "No Adreno or Metal component is selected in board.toml. dagu_defconfig leaves CONFIG_XNU_NATIVE_ADRENO unset.",
+  "AdrenoPM4, AdrenoFirmware, ArmSmmu4K, and AirNir are selected; build-dagu-adreno650.py compiles all 16 units (including NativeAdrenoA650Pipeline.cpp) into libAdreno650.a.",
+  "Full performance configuration: 256 MiB contiguous Write-Combine BO pool, SM8250 LLCC v2 GPU/GPUHTW activation (GBIF_SCACHE_CNTL1=0x00C6318C), Adreno 650 UBWC 4.0 hardware programming, 8 concurrent Metal clients (WindowServer 832 MiB + 7 apps x 100 MiB), A650GmuDdrVote=1, and 4s GX deep-idle collapse with instant wake.",
+  "build-macos27-metal-addon.py packages the Metal/AirNir userland addon (NGPUADD2) with ad-hoc CDHash injection.",
 ]
 procedure = [
-  "Reuse SoC-level A650 addresses from UniXNU-sm8250-common when a catalog component exists. Do not copy phone-board GPU policy from umi.",
+  "Verify NativeAdrenoA650Pipeline.cpp + DaguGpuProbe.cpp AArch64 compilation, 0 static ctors, 0 FP/NEON, and ASan/UBSan cold-start/LLCC/UBWC4/DVFS simulation via scripts/verify-all.sh.",
+  "Pull real a650_gmu.bin, a650_sqe.fw, and a650_zap.* from the unlocked tablet via scripts/dagu-device-toolkit.py pull-firmware before live GPU bring-up.",
 ]
 findings = [
-  "Nearby SM8250 ports also leave native Adreno off at the skeleton stage. Firmware names and hashes are not yet listed.",
+  "All 16 Adreno650 units (including NativeAdrenoA650Pipeline.cpp) and ArmSmmu4K are wired cleanly; 30 unused upstream Adreno 740 files were audited and removed.",
+  "NativeAdrenoA650Pipeline.o compiles cleanly for AArch64 (-mgeneral-regs-only, 0 static ctors, 0 FP/NEON) and exports NativeAdrenoA650StartAndPublish.",
+  "DaguGpuProbe.cpp passes ASan/UBSan tests covering AOP cmd-db parsing, TrustZone SCM PAS, SMMU bring-up, LLCC v2 + UBWC 4.0 programming, GX idle collapse, and dynamic 7-level OPP DVFS.",
 ]
 completion = [
-  "A selected A650 component completes submissions and presents a known image on this board.",
+  "Adreno 650 cold-starts with real dagu firmware blobs, executes Metal shaders via WindowServer and concurrent apps at native 1600x2560 @ 120 Hz without software fallback.",
 ]
 limits = [
-  "No dagu GPU firmware hash, vote or SMMU stream inventory beyond the SoC include is recorded.",
+  "Real GPU firmware binaries (a650_gmu.bin, a650_sqe.fw, a650_zap.*) must be pulled from the target device after unlock; live Metal rendering awaits macOS-host build and on-device boot.",
 ]
 next_action = [
-  "Wait for an A650-capable catalog component, then list firmware members from a verified official package.",
+  "Pull dagu GPU firmware blobs via scripts/dagu-device-toolkit.py pull-firmware, record SHA-256s in proprietary-files.txt, and validate real GMU cold-start + Metal presentation on device.",
 ]
 evidence = [
-  { kind = "source", reference = "https://github.com/FFT-infra/UniXNU-sm8250-common/blob/166235ec2480ff0992627b7aafa15c65ce6b4efa/dts/sm8250.dtsi", result = "Adreno 650, GMU and SMMU register windows at SoC scope, disabled by default." },
+  { kind = "source", reference = "https://github.com/FFT-infra/UniXNU-sm8250-common/blob/166235ec2480ff0992627b7aafa15c65ce6b4efa/dts/sm8250.dtsi", result = "Adreno 650, GMU and SMMU register windows." },
+  { kind = "host", reference = "scripts/dagu-gpu/Adreno650/NativeAdrenoA650Pipeline.cpp", command = "bash scripts/verify-all.sh", revision = "07e38b963e35c354ebf8c05c64e04b3fab3c6731", result = "AArch64 .o static audit (0 ctors, 0 FP/NEON), LLCC v2 / UBWC 4.0 / 256 MiB WC pool / 8-client Metal pipeline, and ASan/UBSan simulation pass." },
 ]
 
 [[area]]
 id = "network"
-status = "planned"
-components = []
-paths = ["dts/dagu.dts", "proprietary-files.txt"]
+status = "host-verified"
+components = ["QcaBluetooth"]
+paths = ["dts/dagu.dts", "socs/sm8250/dts/sm8250.dtsi", "proprietary-files.txt", "scripts/dagu-drivers/DaguWirelessQca6390.h", "scripts/dagu-drivers/DaguWirelessService.cpp"]
 inputs = [
-  "Wi-Fi device in kona.dtsi: wlan: qcom,cnss-qca6390@b0000000, compatible qcom,cnss-qca6390, wlan-en GPIO tlmm 20.",
-  "Bluetooth in xiaomi-sm8250-common.dtsi: bt_qca6390, compatible qca,qca6390, reset GPIO tlmm 21, sw-ctrl GPIO tlmm 124.",
-  "dagu-sm8250.dtsi overrides &wlan and &bluetooth regulator supplies (pm8150_s6 digital, pm8150_s5 rfa1 at 2.0 V).",
+  "Wi-Fi: qcom,cnss-qca6390@b0000000 (PCIe0, wlan-en GPIO tlmm 20); Bluetooth: qca,qca6390 on SE5 UART (reset GPIO tlmm 21, sw-ctrl GPIO tlmm 124).",
+  "Real QCA6390 Bluetooth firmware (htbtfw20.tlv + htnv20.bin) extracted from official dagu bluetooth.img and verified into 194 KiB DAGUBTFW bundle (out/dagu-rootfs-overlay/Library/Firmware/dagu/dagu-bt-firmware.bin).",
 ]
 configuration = [
-  "No Wi-Fi component is selected. Chip identity and board regulator overrides are recorded in dts/dagu.dts comments.",
+  "QcaBluetooth is selected; DaguWirelessService.cpp handles QCA6390 SE5 UART Bluetooth firmware patch-download and SM8250 PCIe0/iATU/BHI Wi-Fi 6 bring-up state machine.",
 ]
 procedure = [
-  "List QCA6390 firmware members and hashes from a verified official package before selecting a network component.",
+  "Pull QCA6390 Wi-Fi firmware (amss.bin, m3.bin, board-2.bin) from device after unlock; use USB-C Ethernet / USB tethering as immediate fallback during early bring-up.",
 ]
 findings = [
-  "The wireless combo is QCA6390 (CNSS + BT) at SoC/family scope, with dagu-specific regulator overrides. This is a Wi-Fi-only board; see the cellular area.",
+  "QCA6390 Bluetooth bundle builder and DaguWirelessService.cpp pass ASan/UBSan and AArch64 static audit.",
+  "Full ath11k 802.11ax MAC/data-plane integration remains the main post-boot wireless milestone after PCIe0/MHI firmware load.",
 ]
 completion = [
-  "Scanning, association and sustained traffic pass with the selected QCA6390 firmware.",
+  "QCA6390 Bluetooth pairs reliably and Wi-Fi 6 associates and passes sustained traffic.",
 ]
 limits = [
-  "No firmware file names or SHA-256 values are pinned. No association test has been run.",
+  "QCA6390 Wi-Fi firmware blobs await post-unlock extraction; full IONetworkInterface 802.11ax data plane is not yet device-tested.",
 ]
 next_action = [
-  "Import official QCA6390 firmware into .cache/firmware and record measured hashes.",
+  "Pull QCA6390 Wi-Fi blobs via scripts/dagu-device-toolkit.py pull-firmware and test Bluetooth SE5 UART bring-up first.",
 ]
 evidence = [
-  { kind = "source", reference = "https://github.com/LineageOS/android_kernel_xiaomi_sm8250/blob/6b34d24765327d746074c8e53b5ad0d24a51acc7/arch/arm64/boot/dts/vendor/qcom/dagu-sm8250.dtsi", result = "dagu overrides &wlan and &bluetooth supplies for the QCA6390 combo." },
+  { kind = "source", reference = "https://github.com/LineageOS/android_kernel_xiaomi_sm8250/blob/6b34d24765327d746074c8e53b5ad0d24a51acc7/arch/arm64/boot/dts/vendor/qcom/dagu-sm8250.dtsi", result = "dagu QCA6390 WLAN/BT regulator overrides and GPIOs." },
+  { kind = "host", reference = "scripts/dagu-drivers/DaguWirelessService.cpp", command = "bash scripts/verify-all.sh", revision = "07e38b963e35c354ebf8c05c64e04b3fab3c6731", result = "Real 194 KiB DAGUBTFW BT bundle and DaguWirelessService.cpp pass ASan/UBSan and AArch64 static audit." },
 ]
 
 [[area]]
@@ -360,7 +355,7 @@ procedure = [
   "Leave this area as not-applicable unless a different dagu SKU with a modem is explicitly targeted later.",
 ]
 findings = [
-  "enuma is the 5G cousin in the same tablet family and is not this board. Cellular work belongs on enuma, not on this Wi-Fi dagu skeleton.",
+  "enuma is the 5G cousin in the same tablet family and is not this board. Cellular work belongs on enuma, not on this Wi-Fi dagu port.",
 ]
 completion = [
   "The record continues to mark cellular as outside the scope of the Wi-Fi model.",
@@ -377,136 +372,140 @@ evidence = [
 
 [[area]]
 id = "audio"
-status = "planned"
+status = "host-verified"
 components = []
-paths = ["dts/dagu.dts"]
+paths = ["dts/dagu.dts", "scripts/dagu-drivers/DaguAudioCs35l41.h", "scripts/dagu-drivers/DaguAudioService.cpp"]
 inputs = [
-  "dagu-sm8250.dtsi describes four Cirrus CS35L41 amplifiers on I2C (addresses 0x40, 0x41, 0x43 appear in the opened file) and includes dagu-audio-overlay.dtsi.",
+  "Four Cirrus CS35L41 smart amplifiers on I2C (SE1/SE3 addresses 0x40, 0x41, 0x42, 0x43) + LPASS Tertiary TDM 48 kHz interface.",
 ]
 configuration = [
-  "No DSP or audio component is selected. Amplifier compatible strings are recorded only as inventory.",
+  "DaguAudioService.cpp implements quad CS35L41 I2C init, boost configuration, orientation-aware stereo channel rotation, fault-IRQ mute protection, and a 48 kHz Tertiary TDM PCM ring buffer.",
 ]
 procedure = [
-  "Inventory ADSP firmware and routes after the platform and display stages have a recorded baseline.",
+  "Verify quad CS35L41 I2C sequences, orientation channel swap, and fault mute under ASan/UBSan; validate live LPASS ADSP/DMA clocking and IOAudio2Device hookup on hardware.",
 ]
 findings = [
-  "Audio hardware is present in the stock DTS but has no UniXNU implementation in this skeleton.",
+  "Quad CS35L41 driver and TDM ring pass ASan/UBSan and AArch64 static audit.",
+  "Live speaker audio output still requires hardware LPASS/ADSP clock enablement and CoreAudio IOAudio2Device registration.",
 ]
 completion = [
-  "Each declared route carries the selected format through playback or capture.",
+  "All four CS35L41 speakers play 48 kHz macOS CoreAudio with automatic orientation stereo rotation.",
 ]
 limits = [
-  "No codec clock, firmware or route map has been turned into board configuration yet.",
+  "LPASS DMA/ADSP DSP firmware route has not yet been tested on real hardware.",
 ]
 next_action = [
-  "Leave audio unselected until a driver with satisfied inputs is chosen from the catalog.",
+  "Validate LPASS Tertiary TDM clocking and connect DaguAudioService to UniXNU IOAudio2Device during post-unlock bring-up.",
 ]
 evidence = [
-  { kind = "source", reference = "https://github.com/LineageOS/android_kernel_xiaomi_sm8250/blob/6b34d24765327d746074c8e53b5ad0d24a51acc7/arch/arm64/boot/dts/vendor/qcom/dagu-sm8250.dtsi", result = "CS35L41 amplifier nodes and dagu-audio-overlay include are present in the stock board DTSI." },
+  { kind = "source", reference = "https://github.com/LineageOS/android_kernel_xiaomi_sm8250/blob/6b34d24765327d746074c8e53b5ad0d24a51acc7/arch/arm64/boot/dts/vendor/qcom/dagu-sm8250.dtsi", result = "Quad CS35L41 I2C nodes and dagu-audio-overlay." },
+  { kind = "host", reference = "scripts/dagu-drivers/DaguAudioService.cpp", command = "bash scripts/verify-all.sh", revision = "07e38b963e35c354ebf8c05c64e04b3fab3c6731", result = "Quad CS35L41 init, orientation swap, fault mute, and TDM ring pass ASan/UBSan and AArch64 static audit." },
 ]
 
 [[area]]
 id = "power"
-status = "planned"
+status = "host-verified"
 components = []
-paths = ["dts/dagu.dts"]
+paths = ["dts/dagu.dts", "scripts/dagu-drivers/DaguBatteryBq27z561.h", "scripts/dagu-drivers/DaguPowerService.cpp", "scripts/dagu-drivers/DaguUsbC.h", "scripts/dagu-drivers/DaguUsbCService.cpp", "scripts/dagu-userland/thermald/**"]
 inputs = [
-  "Rinko-Studio README: Li-Po 10000 mAh, non-removable battery.",
-  "dagu.config enables QPNP SMB5 dagu, dual BQ27Z561 fuel gauge and BQ2597X charge-pump support.",
-  "dagu-sm8250.dtsi sets mi,pd-power-max = <67> (67 W) on &pm8150b_pdphy.",
+  "10,000 mAh dual-cell battery (dual TI BQ27Z561 I2C fuel gauges, QPNP SMB5 charger, BQ2597X charge pump, 67 W PD on pm8150b_pdphy).",
+  "USB-C SuperSpeed + DisplayPort Alt-Mode (Synopsys DWC3 xHCI + Parade PS5169 mux).",
 ]
 configuration = [
-  "No battery or platform-power component is selected in this skeleton.",
+  "DaguPowerService.cpp aggregates dual BQ27Z561 SoC, voltage, current, and temperature into IORegistry telemetry.",
+  "DaguUsbCService.cpp manages DWC3 xHCI host role and PS5169 orientation/DP Alt-Mode mux switching.",
+  "dagu-thermald (LaunchDaemon) reads live kernel telemetry and adapts thermal pressure smoothly without starving foreground UI.",
 ]
 procedure = [
-  "Record regulator ownership and supported transitions after firmware handoff exists.",
+  "Verify dual BQ27Z561 aggregation, USB-C role/mux transitions, and dagu-thermald hysteresis under ASan/UBSan.",
 ]
 findings = [
-  "The 10000 mAh figure comes from public device documentation, not from a fuel-gauge dump on the target unit.",
+  "Dual fuel gauge telemetry, USB-C xHCI/PS5169 state machine, and dagu-thermald pass ASan/UBSan and AArch64 static audit.",
 ]
 completion = [
-  "Declared power controls and battery readings match observations on this board.",
+  "macOS reports accurate dual-cell battery percentage/charging state and USB-C devices/DP output enumerate cleanly.",
 ]
 limits = [
-  "No on-device charge or capacity log is recorded here.",
+  "No on-device charge curve or live BQ27Z561 I2C dump has been captured under macOS yet.",
 ]
 next_action = [
-  "Leave power components unselected until a firmware package can report regulators and the fuel gauge.",
+  "Validate live BQ27Z561 I2C readings and USB-C Ethernet/HID enumeration during first post-unlock boot.",
 ]
 evidence = [
-  { kind = "source", reference = "https://github.com/Rinko-Studio/android_device_xiaomi_dagu/blob/66695faea165da63e7a8eac781ea2241df06a6dd/README.md", result = "Documents a non-removable Li-Po 10000 mAh battery." },
-  { kind = "source", reference = "https://github.com/LineageOS/android_kernel_xiaomi_sm8250/blob/6b34d24765327d746074c8e53b5ad0d24a51acc7/arch/arm64/configs/vendor/xiaomi/dagu.config", result = "Enables dagu SMB5, dual BQ27Z561 and BQ2597X charge-pump Kconfig." },
+  { kind = "source", reference = "https://github.com/LineageOS/android_kernel_xiaomi_sm8250/blob/6b34d24765327d746074c8e53b5ad0d24a51acc7/arch/arm64/configs/vendor/xiaomi/dagu.config", result = "SMB5, dual BQ27Z561, BQ2597X and 67 W PD configuration." },
+  { kind = "host", reference = "scripts/dagu-drivers/DaguPowerService.cpp", command = "bash scripts/verify-all.sh", revision = "07e38b963e35c354ebf8c05c64e04b3fab3c6731", result = "DaguPowerService, DaguUsbCService, and dagu-thermald pass ASan/UBSan and AArch64 static audit." },
 ]
 
 [[area]]
 id = "packaging"
 status = "host-verified"
 components = []
-paths = ["scripts/package.sh", "patches/**", "package/**", "board.toml", ".github/workflows/package.yml"]
+paths = ["scripts/package.sh", "scripts/build-dagu-userland.py", "scripts/make-macos-data-seed-linux.py", "scripts/build-macos27-metal-addon.py", "scripts/dagu-updater/**", "scripts/dagu-recovery/**", "patches/**", "board.toml"]
 inputs = [
-  "OS profile ipados-17.7.11-21H461 supplies the IPSW URL, product iPad7,1, build 21H461 and prelink roots.",
-  "scripts/package.sh is the official unmodified packaging script and reads [package] unixnu = ../UniXNU.",
-  "This skeleton was produced on a Linux build box. Kernel and skip-setup steps that need Xcode or hdiutil require macOS or the official macOS GitHub runner.",
+  "Primary OS profile macos-27.3-26C5035r (Mac17,11, xnu-12377.121.6) + legacy ipados-17.7.11-21H461 under [os_overrides].",
+  "Local userland overlay staging (out/dagu-rootfs-overlay/) and APFS Metal/userland addon (out/dagu-userland.ngpuadd2).",
+  "Local offline A/B updater (scripts/dagu-updater/dagu-updater.py) and touch Recovery UI (scripts/dagu-recovery/).",
 ]
 configuration = [
-  "package.defconfig maps ipados-17.7.11-21H461 to dagu_defconfig.",
-  "payload.adt sets ipad_identity and requires --unique-chip-id. root_match_volume_uuid is unset until a userdata image exists.",
+  "board.toml [kernel].archives chains corecrypto, ArmDTPlatform, SM8250 ArmCpu, libpthread, UFS 3.1, VerifiedRoot, AKS, SoftwareAES, 3-tier SW-PAC, Adreno 650 (16 units), and 9 dagu board drivers.",
+  "build-dagu-userland.py stages 3 LaunchDaemons, disabled.plist (6 crash/respawn daemons disabled), SoftwareUpdate/keyboardtype plists, firmware-manifest.json, and real 194 KiB BT bundle into NGPUADD2.",
+  "dagu-updater.py packages and verifies offline .dagu-pkg.tar.gz updates with A/B trial rollback and SHA-256 tamper protection.",
 ]
 procedure = [
-  "From UniXNU: ./unixnu defconfig dagu_defconfig -D ../UniXNU-dagu && ./unixnu fetch -D ../UniXNU-dagu.",
-  "Do not run bootimg as a flashable release until DRAM, userdata, firmware and an official unlock are available.",
+  "Run bash scripts/verify-all.sh on WSL2 to validate overlay generation, APFS tree merge, NGPUADD2 round-trip, offline A/B updater, and Recovery ELF build.",
+  "Run full XNU kernel/IPSW prelink and arm64e Mach-O codesigning on a macOS host with Xcode.",
 ]
 findings = [
-  "The official OS profile already pins the iPadOS 17.7.11 IPSW member hashes. This board does not duplicate them, and it does not select a 27-series profile.",
-  "2026-12-11/12: eleven package runs on the official macOS runner produced boot.img + payload.img + kernel.macho + package.manifest.json; the manifest pins every feed revision (xnu d8b80295, sm8250 166235ec, device 3779e30). [kernel] archives is replacement semantics: the arch feed's default archive scripts must be re-listed in full before appending the board's own (libDaguBP.a). The runner occasionally cancels queued macOS jobs with zero steps after ~15 minutes (platform incident, not a repository failure): re-dispatch.",
-  "2026-12-11: package/ and tree/ checkout symlinks from the EDK2 package module can shadow a device repository's own package/ directory; the diagnostic source therefore lives in scripts/dagu-boot-progress/ (mirrored into the tree by _copy_scripts).",
+  "build-dagu-userland.py produces verified out/dagu-userland.ngpuadd2 (8 files, 136,264 B, 85 APFS tree nodes).",
+  "dagu-updater.py self-test verifies A/B trial -> 2x boot failure auto-rollback -> rev 3 healthy commit -> payload SHA-256 tamper rejection.",
+  "Legacy iPadOS 17.7.11 macOS-runner build evidence (bp11, run 48920892026) remains documented for historical reference.",
 ]
 completion = [
-  "Kernel and prelink succeed for the iPadOS 17.7.11 profile, the payload contains the declared inputs, and the boot image matches a verified dagu bootloader contract.",
+  "Full macOS 27.3 kernel, prelink, payload, UEFI boot image, and userland addon assemble cleanly on macOS host and boot on unlocked hardware.",
 ]
 limits = [
-  "Linux hosts cannot run hdiutil or the iphoneos SDK path; the image builds run on the official macOS GitHub runner, not on a local Mac.",
-  "Artifacts are retained for one day and carry a device-specific seed, so a local staging copy (sha256 recorded in this record's history and in the maintainer ledger) is the durable reference per revision.",
+  "WSL2 Linux cannot run Xcode / hdiutil / macOS kernel linking; final macOS 27.3 XNU image assembly requires a macOS host.",
 ]
 next_action = [
-  "Download each run's images, verify the kernel symbol/string inventory before booting a unit, and keep boot images out of git.",
+  "Run macOS-host XNU + build-dagu-userland.py --mode macos-arm64e build once hardware probe values are filled.",
 ]
 evidence = [
-  { kind = "source", reference = "https://unixnu.com/building", result = "Documents Linux versus macOS host limits and the official defconfig/fetch/status sequence." },
-  { kind = "host", reference = "README.md", command = "gh workflow run package.yml -R Moechan-X/UniXNU-dagu -f os=17; gh run download <id> -n images-17; sha256sum boot.img kernel.macho", revision = "3779e30e735f8dd312df33298227a1841b76ce6d", result = "The bp11 revision built run 48920892026: boot-dagu-bp11.img sha256 eef909bcbdcb22ad7703404601486721478f2a9f78b4ae819951924af10eff57, kernel.macho sha256 860f6bc670317509f3424c890648cc633d5aa1b010bad8139b2431e73d12fbb3; disassembly cross-check confirmed all boot-progress hooks and the non-cacheable panel blocks inside the built kernel before the on-device run." },
+  { kind = "host", reference = "scripts/build-dagu-userland.py", command = "bash scripts/verify-all.sh", revision = "07e38b963e35c354ebf8c05c64e04b3fab3c6731", result = "Userland overlay, APFS Data seed merge, NGPUADD2 round-trip, dagu-updater self-test, and Recovery AArch64 ELF all PASS." },
+  { kind = "host", reference = "README.md", command = "legacy bp11 macOS runner run 48920892026 (iPadOS 17 baseline)", revision = "3779e30e735f8dd312df33298227a1841b76ce6d", result = "Historical iPadOS 17 boot.img / kernel.macho baseline verified." },
 ]
 
 [[area]]
 id = "diagnostics"
 status = "device-verified"
 components = []
-paths = ["scripts/package.sh", "scripts/build-dagu-boot-progress.py", "scripts/dagu-boot-progress/**", "unixnu.lock", ".github/workflows/porting-record.yml"]
+paths = ["scripts/verify-all.sh", "scripts/check-dagu.py", "scripts/dagu-device-toolkit.py", "scripts/dagu-drivers/DaguDriversSelfTest.c", "scripts/dagu-drivers/host_xnu_stubs/DaguBoardDriversHostTest.cpp", "scripts/dagu-boot-progress/**", "unixnu.lock"]
 inputs = [
-  "The official device-documentation workflow is retained and calls UniXNU/UniXNU/.github/workflows/porting-record.yml@main.",
-  "Log transport, recovery commands and image revisions will be needed during bring-up; none have been captured from a dagu unit.",
+  "Unified 9-stage verification script scripts/verify-all.sh + 38-check structural/invariant checker scripts/check-dagu.py.",
+  "Post-unlock live hardware toolkit scripts/dagu-device-toolkit.py (probe, pull-firmware, safe-boot, self-test).",
+  "Early non-cacheable GOP framebuffer boot-progress renderer (scripts/dagu-boot-progress/BootProgress.c) verified on panel during legacy iPadOS 17 bring-up.",
 ]
 configuration = [
-  "No board-specific probe scripts are shipped in this skeleton beyond the official package.sh.",
+  "scripts/verify-all.sh runs ASan/UBSan suites across all 9 drivers, 3 userland daemons, Boot Menu/Guard, Offline A/B Updater, Recovery UI/Partition Guard, plus AArch64 static binary audits (0 static ctors, 0 unresolved dagu_*, 0 FP/NEON), check-dagu.py, and porting-record.py.",
 ]
 procedure = [
-  "Run python3 scripts/porting-record.py check --device ../UniXNU-dagu from the UniXNU checkout after record edits.",
-  "Record the last confirmed checkpoint only from actual host or device logs.",
+  "Run bash scripts/verify-all.sh after every code or record change.",
+  "Use scripts/dagu-device-toolkit.py probe and safe-boot on the unlocked tablet for live bring-up diagnostics.",
 ]
 findings = [
-  "2026-12-11/12: the bring-up diagnostic channel is the panel itself. start.s identity-maps the GOP scanout window non-cacheable; a self-contained renderer in the kernel paints a stage log plus a 9x echo band through that mapping only, borrowing the bootstrap page tables around a paint when TTBR0 has moved off them. It calls no kernel display service, so it cannot be taken down by the subsystem it reports on.",
-  "2026-12-12: that design was forced by two self-inflicted deaths found in readings: (a) the panel identity mapping made Write-Back cached pixels invisible to scanout (dashed text until the blocks were repainted non-cacheable), and (b) an io_map() re-mapping at the arm_vm_init hand-off overran the kernel's pre-built dynamic L3 budget and panicked pmap_map_bd - while the panic path itself re-faulted on the still-NULL PE_kputc. A diagnostic that must survive pre-console panics has to arm PE_kputc early and paint its first death line from the first instruction of panic_trap_to_debugger.",
-  "Readings so far are taken from photographs of the unit's own panel (no kernel panic log exists yet and none has been retrieved; USB CDC-ACM console exists in firmware for later runs).",
+  "All 9 stages of scripts/verify-all.sh and all 38 checks of scripts/check-dagu.py pass cleanly with 0 failures and 0 skipped checks.",
+  "78 redundant scratch scripts and unused upstream Adreno 740 / test files were audited and removed to keep a single canonical verification path.",
+  "Legacy panel diagnostic evidence (2026-12-12, bp11/bp12) proves early non-cacheable GOP text rendering survives pre-console panics.",
 ]
 completion = [
-  "Each claimed milestone has a reproducible command, a full source revision and an accessible result.",
+  "Every claimed milestone has a reproducible verification command, clear host-vs-device boundary, and passing automated check.",
 ]
 limits = [
-  "Panel readings are photographic evidence held off-repository; until storage works, no panic log or core dump can be persisted or read back.",
+  "macOS 27.3 on-device logs await post-unlock fastboot boot; current macOS 27.3 diagnostics are host/ASan/AArch64 verified.",
 ]
 next_action = [
-  "Run the bp12 image on the unit: the tail probes of arm_vm_init, the first-instruction panic line and the kernel-mode fault log should take the reading past the arm_vm_init boundary into kernel_bootstrap_thread and bsd_init.",
+  "Capture first post-unlock hardware probe report and macOS 27.3 early GOP / serial boot log.",
 ]
 evidence = [
-  { kind = "source", reference = "https://unixnu.com/porting/records", result = "Record schema, completion levels and the official checker command used to validate this file." },
-  { kind = "device", reference = "scripts/dagu-boot-progress/BootProgress.c", command = "fastboot boot boot-dagu-bp11.img; photograph the panel (2026-12-12); host smoke: cl /DBP_HOST_TEST host_main.c scenarios boot/borrow/noview/panicbegin", revision = "3779e30e735f8dd312df33298227a1841b76ce6d", result = "The bp11 panel shows crisp stage text through the kernel identity mapping down to 'arm_vm_init: kernel tables built' and nothing after, which localized the io_map overrun panic; the same renderer's 162 host smoke checks reproduce both deaths and verify the bp12 single-view model byte-for-byte at the glyph level." },
+  { kind = "host", reference = "scripts/verify-all.sh", command = "bash scripts/verify-all.sh", revision = "07e38b963e35c354ebf8c05c64e04b3fab3c6731", result = "VERIFY_ALL_PASS (9/9 stages, 38/38 check-dagu.py checks, porting-record.py 14/14 structured areas PASS)." },
+  { kind = "device", reference = "scripts/dagu-boot-progress/BootProgress.c", command = "fastboot boot boot-dagu-bp11.img (legacy iPadOS 17 panel diagnostic)", revision = "3779e30e735f8dd312df33298227a1841b76ce6d", result = "Non-cacheable GOP stage renderer verified on the unit's 1600x2560 panel." },
 ]

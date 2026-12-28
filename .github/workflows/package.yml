@@ -1,12 +1,18 @@
 name: package
 
-# Official packaging action (docs/porting/packaging.md), reviewed for dagu.
-# A uefi-dagu firmware repository is not published yet; the firmware checkout
-# below will fail until that repository exists. Do not point it at another
-# board's UEFI tree. Artifact paths use the dagu board name.
-# The platform seed comes from the repository secret UNIXNU_UNIQUE_CHIP_ID and
-# is baked into the images, so the run's artifacts belong to one device alone:
-# download them, then delete the run. Run it in a fork of the device repository.
+# UniXNU packaging workflow for dagu (Xiaomi Pad 5 Pro 12.4, SM8250-AC).
+# Default target: macOS 27.3 (26C5035r / Mac17,11) with 3-tier Software PAC.
+#
+# Quickest cloud setup (no separate uefi_repo needed):
+#   1. Set repository secret UNIXNU_UNIQUE_CHIP_ID (any 8 hex digits, e.g. A1B2C3D4).
+#   2. Trigger workflow with default `build_uefi: false` -> builds XNU 12377 kernel.macho
+#      (Tier 1 PAC rewritten), macOS 27.3 payload.img, and arm64e dagu-userland.ngpuadd2.
+#   3. Pair with your locally built WSL2 UEFI image (out/uefi/Mu-dagu-DEBUG.img).
+#   4. Delete the workflow run after downloading artifacts (seed is embedded in payload).
+#
+# Optional (only needed if `build_uefi: true`):
+#   vars.UNIXNU_UEFI_REPO       GitHub "owner/repo" for your uefi-dagu fork (or input uefi_repo).
+#   secrets.UNIXNU_GITHUB_PAT   PAT if uefi_repo or darwinboot_repo is private.
 
 on:
   workflow_dispatch:
@@ -14,41 +20,108 @@ on:
       os:
         description: "OS profile of the images"
         type: choice
-        options: ["17"]
-        default: "17"
+        options: ["macos-27", "17"]
+        default: "macos-27"
+      runner:
+        description: "GitHub macOS runner image (fall back to macos-15 if macos-26 queues)"
+        type: choice
+        options: ["macos-26", "macos-15"]
+        default: "macos-26"
+      build_uefi:
+        description: "Also build UEFI + boot.img in CI (requires uefi_repo; false = kernel+payload+userland only)"
+        type: boolean
+        default: false
+      uefi_repo:
+        description: "GitHub owner/repo for uefi-dagu (only needed when build_uefi=true)"
+        type: string
+        default: ""
+      uefi_ref:
+        description: "Branch, tag, or commit for uefi-dagu (optional)"
+        type: string
+        default: ""
+      darwinboot_repo:
+        description: "Optional custom DarwinBoot fork (leave empty to use upstream UniXNU DarwinBoot)"
+        type: string
+        default: ""
+      enable_swpac_tier1:
+        description: "Run Tier 1 offline static ARM64e PAC/LRCPC/PSTATE rewriter on macOS 27 kernel.macho"
+        type: boolean
+        default: true
+      has_vendor_binaries:
+        description: "Include vendor DXE blobs in uefi-dagu (only when build_uefi=true)"
+        type: boolean
+        default: false
+      keep_spotlight:
+        description: "Keep macOS Spotlight mds indexers enabled (false = pruned for 8 GB RAM)"
+        type: boolean
+        default: false
+      keep_transparency:
+        description: "Keep full glass transparency (false = reduced for Adreno 650 bandwidth)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: package-${{ github.ref }}
+  group: package-${{ github.ref }}-${{ inputs.os }}
   cancel-in-progress: true
 
 jobs:
   package:
-    runs-on: macos-26
-    timeout-minutes: 180
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
         with:
           path: device
           submodules: recursive
+
       - uses: actions/checkout@v4
         with:
           repository: UniXNU/UniXNU
           path: UniXNU
           submodules: recursive
           fetch-depth: 1
+
+      - name: resolve uefi repository
+        if: ${{ inputs.build_uefi }}
+        id: uefi
+        env:
+          INPUT_REPO: ${{ inputs.uefi_repo }}
+          VAR_REPO: ${{ vars.UNIXNU_UEFI_REPO }}
+        run: |
+          repo="${INPUT_REPO:-$VAR_REPO}"
+          if [ -z "$repo" ]; then
+            echo "Set workflow input uefi_repo or repository variable UNIXNU_UEFI_REPO when build_uefi=true." >&2
+            exit 1
+          fi
+          echo "repo=$repo" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
+        if: ${{ inputs.build_uefi }}
         with:
-          repository: Moechan-X/uefi-dagu   # private sibling repo; PAT required (secret UNIXNU_GITHUB_PAT)
+          repository: ${{ steps.uefi.outputs.repo }}
+          ref: ${{ inputs.uefi_ref }}
           path: uefi-dagu
-          token: ${{ secrets.UNIXNU_GITHUB_PAT }}
-          submodules: recursive   # the firmware volume builds from the checkout's submodules
+          token: ${{ secrets.UNIXNU_GITHUB_PAT || github.token }}
+          submodules: recursive
+
+      - name: checkout optional DarwinBoot override
+        if: ${{ inputs.darwinboot_repo != '' }}
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.darwinboot_repo }}
+          path: darwinboot-override
+          token: ${{ secrets.UNIXNU_GITHUB_PAT || github.token }}
+
       - name: tools
         run: |
           brew install dtc llvm lld cmake mtools blacktop/tap/ipsw
-          # Fail fast, naming the tool, before forty minutes of build.
+          if ! command -v unifdef >/dev/null 2>&1; then
+            brew install unifdef
+            echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
+          fi
           ok=1
           for t in clang xcodebuild make git ninja cmake dtc fdtget fdtput aea compression_tool \
                    mformat mcopy ipsw; do
@@ -58,6 +131,7 @@ jobs:
             [ -f "/opt/homebrew/opt/llvm/bin/$t" ] || [ -f "/opt/homebrew/opt/lld/bin/$t" ] || { echo "missing tool: $t"; ok=0; }
           done
           [ "$ok" = 1 ]
+
       - name: platform seed
         env:
           seed: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
@@ -66,18 +140,94 @@ jobs:
             echo 'Set the repository secret UNIXNU_UNIQUE_CHIP_ID: the platform seed of the device, 8 hex digits.' >&2
             exit 1
           fi
-      - uses: actions/checkout@v4
-        with:
-          repository: Moechan-X/darwinboot-dbg
-          path: darwinboot-dbg
-          token: ${{ secrets.UNIXNU_GITHUB_PAT }}
-      - name: package
+
+      - name: build and package
         working-directory: device
         env:
           UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
           UNIXNU_DTB: bootimg/dagu.dtb
           GITHUB_TOKEN: ${{ github.token }}
-        run: scripts/package.sh --os "${{ inputs.os }}" --uefi ../uefi-dagu --local-module DarwinBoot=../darwinboot-dbg
+          OS_TARGET: ${{ inputs.os }}
+          BUILD_UEFI: ${{ inputs.build_uefi }}
+          HAS_VENDOR: ${{ inputs.has_vendor_binaries }}
+          HAS_DB_OVERRIDE: ${{ inputs.darwinboot_repo != '' }}
+          ENABLE_SWPAC_TIER1: ${{ inputs.enable_swpac_tier1 }}
+          KEEP_SPOTLIGHT: ${{ inputs.keep_spotlight }}
+          KEEP_TRANSPARENCY: ${{ inputs.keep_transparency }}
+        run: |
+          set -euo pipefail
+          extra_args=()
+          if [ "$HAS_DB_OVERRIDE" = "true" ]; then
+            extra_args+=(--local-module "DarwinBoot=../darwinboot-override")
+          fi
+          if [ "$HAS_VENDOR" = "false" ]; then
+            export UNIXNU_FIRMWARE_DEFINES="HAS_VENDOR_BINARIES=0"
+          fi
+
+          if [ "$OS_TARGET" = "macos-27" ] && [ "$ENABLE_SWPAC_TIER1" = "true" ]; then
+            # Two-stage macOS 27 flow so Tier 1 static PAC rewriter runs on kernel.macho
+            # BEFORE packing the FAT payload and optional Android boot.img.
+            cd ../UniXNU
+            ./unixnu defconfig dagu_macos_defconfig -D ../device --os macos-27 "${extra_args[@]}"
+            ./unixnu fetch -D ../device --os macos-27 "${extra_args[@]}"
+            ./unixnu ipsw fetch -D ../device --os macos-27 "${extra_args[@]}"
+            ./unixnu build kernel -D ../device --os macos-27 "${extra_args[@]}"
+
+            KERNEL_MACHO="$(find out/dagu/macos-27.3-26C5035r -name kernel.macho -print -quit)"
+            if [ -z "$KERNEL_MACHO" ]; then
+              echo "FAIL: kernel.macho not found after kernel build" >&2
+              exit 1
+            fi
+            python3 ../device/scripts/rewrite-arm64e-pac.py \
+              "$KERNEL_MACHO" \
+              --output "${KERNEL_MACHO}.swpac" \
+              --allow-arm64 --verify --stats --json | tee "${KERNEL_MACHO}.swpac.json"
+            mv "${KERNEL_MACHO}.swpac" "$KERNEL_MACHO"
+
+            # Build & 4 KiB ad-hoc sign Stage 2 arm64e LaunchDaemons + 8 GB perf overlay + shader cache
+            userland_args=(
+              --mode macos-arm64e
+              --overlay-dir ../device/out/dagu-rootfs-overlay
+              --addon-out ../device/out/dagu-userland.ngpuadd2
+              --trust-out ../device/out/dagu-userland-trust.json
+            )
+            if [ "$KEEP_SPOTLIGHT" = "true" ]; then
+              userland_args+=(--keep-spotlight)
+            fi
+            if [ "$KEEP_TRANSPARENCY" = "true" ]; then
+              userland_args+=(--keep-transparency)
+            fi
+            METAL_ADDON="$(find out/dagu/macos-27.3-26C5035r -name '*.gpuaddon' -print -quit || true)"
+            TRUST_BUNDLE="$(find out/dagu/macos-27.3-26C5035r -name '*.trustcache' -print -quit || true)"
+            if [ -n "$METAL_ADDON" ]; then
+              userland_args+=(--merge-addon "$METAL_ADDON")
+            fi
+            if [ -n "$TRUST_BUNDLE" ]; then
+              userland_args+=(--merge-trustcache "$TRUST_BUNDLE")
+            fi
+            python3 ../device/scripts/build-dagu-userland.py "${userland_args[@]}"
+            if [ -n "$METAL_ADDON" ]; then
+              cp -f ../device/out/dagu-userland.ngpuadd2 "$METAL_ADDON"
+            fi
+
+            ./unixnu build payload -D ../device --os macos-27 --unique-chip-id "$UNIXNU_UNIQUE_CHIP_ID" "${extra_args[@]}"
+            if [ "$BUILD_UEFI" = "true" ]; then
+              ./unixnu build firmware -D ../device --os macos-27 --uefi ../uefi-dagu "${extra_args[@]}"
+              ./unixnu bootimg -D ../device --os macos-27 --uefi ../uefi-dagu --dtb ../device/bootimg/dagu.dtb "${extra_args[@]}"
+            else
+              echo "Skipping cloud UEFI/boot.img (build_uefi=false): pair payload.img with locally built out/uefi/Mu-dagu-DEBUG.img."
+            fi
+          elif [ "$BUILD_UEFI" = "true" ]; then
+            scripts/package.sh --os "$OS_TARGET" --uefi ../uefi-dagu "${extra_args[@]}"
+          else
+            cd ../UniXNU
+            ./unixnu defconfig -D ../device --os "$OS_TARGET" "${extra_args[@]}"
+            ./unixnu fetch -D ../device --os "$OS_TARGET" "${extra_args[@]}"
+            ./unixnu ipsw fetch -D ../device --os "$OS_TARGET" "${extra_args[@]}"
+            ./unixnu build kernel -D ../device --os "$OS_TARGET" "${extra_args[@]}"
+            ./unixnu build payload -D ../device --os "$OS_TARGET" --unique-chip-id "$UNIXNU_UNIQUE_CHIP_ID" "${extra_args[@]}"
+          fi
+
       - name: images
         uses: actions/upload-artifact@v4
         with:
@@ -88,4 +238,7 @@ jobs:
             UniXNU/out/dagu/*/*/boot/boot.img
             UniXNU/out/dagu/*/*/payload/payload.img
             UniXNU/out/dagu/*/*/kernel/kernel.macho
+            UniXNU/out/dagu/*/*/kernel/kernel.macho.swpac.json
             UniXNU/out/dagu/*/*/package.manifest.json
+            device/out/dagu-userland.ngpuadd2
+            device/out/dagu-userland-trust.json

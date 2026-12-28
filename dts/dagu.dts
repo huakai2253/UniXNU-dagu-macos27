@@ -111,20 +111,35 @@
 	 *
 	 * Keyboard (dock): nanosic,803 at &qupv3_se2_i2c address 0x4c.
 	 *
-	 * Wireless:
-	 *   kona.dtsi: wlan: qcom,cnss-qca6390@b0000000, compatible "qcom,cnss-qca6390"
-	 *   xiaomi-sm8250-common.dtsi: bluetooth: bt_qca6390, compatible "qca,qca6390"
+	 * Wireless (wired in socs/sm8250/dts/sm8250.dtsi + scripts/dagu-drivers/DaguWirelessQca6390.h):
+	 *   kona.dtsi: wlan: qcom,cnss-qca6390@b0000000, compatible "qcom,cnss-qca6390",
+	 *              PCIe0 0x01c00000 (BAR 0x60000000), wlan-en = tlmm 20
+	 *   xiaomi-sm8250-common.dtsi: bluetooth: bt_qca6390, compatible "qca,qca6390",
+	 *              QUPv3 SE5 4-wire UART 0x00994000, reset = tlmm 21, sw-ctrl = tlmm 124
 	 *   dagu-sm8250.dtsi overrides &wlan and &bluetooth regulator supplies
+	 *     (pm8150_s6 950 mV digital, pm8150_s5 2000 mV rfa1).
 	 *   Cellular/modem is not applicable (China-region Wi-Fi model).
+	 *
+	 * Quad Audio (scripts/dagu-drivers/DaguAudioCs35l41.h):
+	 *   4x Cirrus Logic CS35L41 (boost-peak 4000 mA, ind 1000 nH, cap 15 uF, hiz 3):
+	 *     SE3 I2C 0x0098c000 (SPI 604): TL @ 0x41 (RST 78, IRQ 92), TR @ 0x43 (RST 144, IRQ 129)
+	 *     SE1 I2C 0x00984000 (SPI 602): BR @ 0x40 (RST 6, IRQ 7),   BL @ 0x41 (RST 62, IRQ 67)
+	 *   Codec: wcd938x_codec (micbias 2750 mV), tert_tdm LPI GPIOs.
+	 *
+	 * GPU (socs/sm8250/dts/sm8250.dtsi + scripts/dagu-gpu/):
+	 *   Adreno 650 (KGSL 0x03d00000, GMU 0x03d6a000, GPU_CC 0x03d90000, GPU_SMMU 0x03da0000)
+	 *   linked via libAdreno650.a + NativeAdrenoMetal.bundle (Metal).
 	 *
 	 * USB / video out (dagu-sm8250.dtsi overrides the common defaults):
 	 *   &usb0 { dwc3@a600000 { usb-phy = <&usb2_phy0>, <&usb_qmp_dp_phy>;
 	 *                          maximum-speed = "super-speed"; }; }
 	 *   &usb_qmp_dp_phy { status = "ok"; }
+	 *   Parade PS5169 USB-C redriver on SE17 I2C 0x0088c000 addr 0x28, EN GPIO 69.
 	 *
-	 * Power / battery (product / device tree, not a UniXNU driver yet):
+	 * Power / battery (product / device tree):
 	 *   Rinko-Studio README: Li-Po 10000 mAh, non-removable
-	 *   dagu.config: dual BQ27Z561 fuel gauge, QPNP SMB5 dagu, BQ2597X
+	 *   dagu.config: dual BQ27Z561 fuel gauge (SE13 0x00a94000 + SE0 0x00980000, addr 0x55),
+	 *                QPNP SMB5 dagu, BQ2597X
 	 *   dagu-sm8250.dtsi: mi,pd-power-max = <67> (67 W)
 	 *
 	 * TODO(dagu): reserved-memory / splash / SMMU maps from a dagu

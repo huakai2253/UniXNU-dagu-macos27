@@ -2,7 +2,8 @@
 
 This repository owns the board DTS, peripheral wiring, component selections,
 firmware inputs, partition layout, and packaging for **dagu** (Xiaomi Pad 5 Pro
-12.4, China-region Wi-Fi, SM8250-AC, iPadOS 17.7.11 / arm64).
+12.4, China-region Wi-Fi, SM8250-AC, **macOS 27.3 / `macos-27.3-26C5035r`** with
+3-tier Software PAC; legacy `ipados-17.7.11-21H461` retained under `os_overrides`).
 
 This is a source/porting skeleton. Do not invent DRAM size or userdata GPT
 geometry. Do not copy elish or enuma board wiring or measured partition
@@ -23,9 +24,12 @@ Read this README and the following UniXNU documentation before changing the port
 | Verification | [Building](https://unixnu.com/building), [bring-up](https://unixnu.com/porting/bring-up) |
 | Migration | [Migration](https://unixnu.com/porting/migration) |
 
-The SoC source is `FFT-infra/UniXNU-sm8250-common`, pinned in `feeds.toml`.
-The intended OS profile is `ipados-17.7.11-21H461`. Do not switch this board
-to iPadOS 27 or macOS 27 / arm64e.
+The SoC source is the local `socs/sm8250/` profile in `feeds.toml` (providing
+both `patches/xnu-12377/series` for macOS 27.3 and `patches/xnu/series` for
+legacy iPadOS 17). The primary OS profile is `macos-27.3-26C5035r` (`xnu-12377.121.6`,
+4 KiB CPU page tables + `CONFIG_XNU_SW_PAC=y` 3-tier Software PAC adapted from
+`7HE-W0R1D/UniXNU-pipa-macos27`). Legacy `--os 17` (`ipados-17.7.11-21H461`) is
+kept under `[os_overrides."ipados-17.7.11-21H461"]`.
 
 ## Work
 
@@ -41,18 +45,23 @@ source that actually documents dagu. Arrays in `board.toml` replace inherited
 arrays: keep complete component, fragment and patch-series lists in each
 override.
 
-Build with the packaging script from the device repository; every value it needs
-comes from board.toml (`[package]`, `[os_overrides]`, the sections the steps read):
+Build and verify locally from WSL2 / Ubuntu Linux; every value the packaging script
+needs comes from `board.toml` (`[package]`, `[os_overrides]`, the sections the steps read):
 
 ```sh
+# Unified 9-stage verification + ASan/UBSan + AArch64 static audit + porting-record check
+bash scripts/verify-all.sh
+
+# Local Mu-Silicium UEFI + DaguBootMenuApp.efi build (outputs out/uefi/Mu-dagu-DEBUG.img)
+./scripts/build-uefi-wsl.sh --build --uefi ./uefi-dagu --target DEBUG
+
+# Packaging configuration check (legacy --os 17 or default macOS 27.3)
 scripts/package.sh --check --os 17
-# A firmware checkout (uefi-dagu) is not published yet:
-# scripts/package.sh --os 17 --uefi ../uefi-dagu
 ```
 
-The platform seed (`UNIXNU_UNIQUE_CHIP_ID`) and any firmware checkout are not in
-this repository. `.github/workflows/package.yml` is retained from the official
-template and still needs a real firmware repository before it can package images.
+The platform seed (`UNIXNU_UNIQUE_CHIP_ID`) and OEM firmware blobs are never committed
+to git (`.cache/firmware/` and `uefi-dagu/Platforms/Xiaomi/daguPkg/Binaries/` are gitignored).
+Local builds only — do not push or publish to GitHub unless explicitly requested.
 
 For a Mu-Silicium initrd payload, include `UniXNURamDiskDxe`, DiskIoDxe and
 FAT support in the firmware DSC and FDF. Follow

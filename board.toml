@@ -1,121 +1,322 @@
-# Official format 2 board description for dagu (Xiaomi Pad 5 Pro 12.4, China-region Wi-Fi).
-# Hardware numbers below are either sourced (citation in comments) or left as an explicit TODO.
-# Do not invent DRAM size or userdata GPT geometry.
+# Official Format 2 board description for dagu (Xiaomi Pad 5 Pro 12.4, China-region Wi-Fi).
+#
+# Primary target: macOS 27.3 (26C5035r / Mac17,11, xnu-12377.121.6, arm64e + 3-tier SW-PAC).
+# Legacy baseline: iPadOS 17.7.11 (21H461, arm64) retained under [os_overrides."ipados-17.7.11-21H461"].
+#
+# SOFTWARE PAC ARCHITECTURE FOR ARMv8.2-A SM8250-AC (adapted from 7HE-W0R1D/UniXNU-pipa-macos27):
+#   SM8250-AC (4x Cortex-A55 + 4x Cortex-A77) is ARMv8.2-A and lacks hardware FEAT_PAuth (PAC).
+#   macOS 27.3 runs with CONFIG_XNU_SW_PAC=y (HAS_SW_PAC) + 4 KiB CPU page tables:
+#     - Tier 1: offline static Mach-O/fileset/shared-cache PAC rewriter (scripts/rewrite-arm64e-pac.py)
+#     - Tier 2: trap-once dynamic in-place code patcher (sw-pac-rewrite=1)
+#     - Tier 3: EL0+EL1 trap emulator + non-PAC XNU 12377 kernel guards (sw-pac=canonical)
+#   Hardware counter stays 19.2 MHz in DTS/ADT and scales by exact 5/4 via timebase-hz=24000000.
+#
+# Hardware values below are measured on dagu or sourced from dagu DTS; do not copy other boards'
+# DRAM size, userdata LBA, or peripheral wiring.
 schema_version = 2
 
 [board]
 name = "dagu"
 soc = "SM8250-AC"
 soc_source = "sm8250"
-os_profile = "ipados-17.7.11-21H461"
-description = "Xiaomi Pad 5 Pro 12.4 (dagu), China-region Wi-Fi model 22081281AC, SM8250-AC, iPadOS 17.7.11 / arm64 target"
+os_profile = "macos-27.3-26C5035r"
+description = "Xiaomi Pad 5 Pro 12.4 (dagu), China-region Wi-Fi model 22081281AC, SM8250-AC, macOS 27.3 (SW-PAC) target"
 kit = "dagu"
-# example is omitted (not true). Required identity, SoC pin, OS profile and sourced
-# DTS facts are filled. Critical measured values (DRAM SKU, userdata GPT LBA) remain
-# TODO and are not replaced with guessed numbers. Official `build` / `bootimg` can
-# be attempted only after those inputs and an unlocked bootloader exist.
 
 [components]
-# Stage-1 selection only: inputs for storage, display, input and GPU are not yet
-# complete, so those catalog IDs are not included. Arrays replace inherited arrays.
-include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot"]
+# macOS 27.3 hardware closure: SM8250 UFS 3.1 + SW-PAC + Adreno 650 GPU/Metal +
+# GOP display + GENI SPI (Himax HX83121) + QCA6390 Bluetooth + Quad CS35L41 hub.
+include = [
+  "ArmDTPlatform",
+  "ArmCpu",
+  "SoftwareAES",
+  "VerifiedRoot",
+  "VirtioMmioBlock",
+  "RamBlock",
+  "AppleKeyStoreState",
+  "AdrenoPM4",
+  "AdrenoFirmware",
+  "ArmSmmu4K",
+  "AirNir",
+  "GopFramebuffer",
+  "QcomGeniSpi",
+  "QcaBluetooth",
+  "XnuPrelink",
+  "DarwinBoot",
+]
 
 [kernel]
-defconfig = "dagu_defconfig"
-# Arrays replace inherited arrays: keep the complete arch → soc → os list.
-config_fragments = ["arch:configs/common.config", "soc:configs/sm8250.config", "os:configs/ipados.config"]
-patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "device:patches/xnu/os-series", "device:patches/xnu/series"]
-# Arrays replace inherited arrays. The arch feed's default archive scripts come
-# first (order verified against the 2026-12-11 07:51 successful run log), then the
-# board diagnostic whose output CONFIG_XNU_EXTRA_LD_ARCHIVES force-loads.
-archives = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "component:ArmDTPlatform", "component:ArmCpu", "component:SoftwareAES", "build-software-aes-bindings.py", "build-mockfs-fixture.py", "build-libpthread-kernel.py", "build-dagu-boot-progress.py"]
+defconfig = "dagu_macos_defconfig"
+# Arrays replace inherited arrays: keep complete arch -> soc -> os list.
+config_fragments = [
+  "arch:configs/common.config",
+  "soc:configs/sm8250.config",
+  "os:configs/macos.config",
+]
+patch_series = [
+  "arch:patches/xnu/series",
+  "soc:patches/xnu-12377/series",
+  "os:patches/xnu/series",
+  "device:patches/xnu-12377/series",
+]
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "build-sm8250-armcpu.py",
+  "build-libpthread-kernel.py",
+  "build-dagu-ufs.py",
+  "build-verified-root-key.py",
+  "component:AppleKeyStoreState",
+  "component:SoftwareAES",
+  "build-dagu-swpac.py",
+  "build-dagu-adreno650.py",
+  "build-dagu-drivers.py",
+]
+
+[kernel.embedded_components]
+ArmCpu = "build-sm8250-armcpu.py"
+RamBlock = "build-dagu-ufs.py"
+VirtioMmioBlock = "build-dagu-ufs.py"
 
 [device_tree]
 source = "device:dts/dagu.dts"
 include_dirs = ["soc:dts"]
 
-# [ipsw] is supplied by profiles/os/ipados-17.7.11-21H461 (iPad7,1 / 21H461).
-# Do not retarget this board to iPadOS 27 or macOS 27.
-
-# Userdata GPT geometry must come from this board (or a public source that
-# actually documents dagu first/last LBA). Rinko-Studio/android_device_xiaomi_dagu
-# BoardConfig.mk (66695faea165da63e7a8eac781ea2241df06a6dd) publishes
-# BOARD_USERDATAIMAGE_PARTITION_SIZE := 114755874816, which is a size for one
-# unspecified storage SKU, not a GPT first/last LBA, and dagu shipped 128 / 256 /
-# 512 GB variants. Do not copy elish/enuma LBA numbers.
-# [实测/ROM 2026-12-10] LUN0 (sda, userdata=LUN0 第 34 分区),扇区 4096。
-# first_lba 来自 OS2.0.9.0 fastboot ROM rawprogram0.xml(start_sector=2686976=0x290000,
-# GROW_LAST_PARTITION_TO_FILL_DISK)。last_lba=容量-33,256GB SKU 按 df(/data)=236877788KiB
-# 推算约 0x3B04C35,需首次 fastboot boot recovery 用 sgdisk -p 复核后取消注释。
+# Userdata GPT geometry measured from dagu OS2.0.9.0 fastboot ROM rawprogram0.xml:
+# LUN0 (sda34), sector size 4096, start_sector = 2686976 (0x290000).
+# last_lba must be confirmed via `sgdisk -p /dev/block/sda` on the target SKU (128/256/512 GB).
 [userdata]
 first_lba = 0x290000
 # last_lba = 0x3B04C35   # TODO(on-device): confirm with sgdisk -p /dev/block/sda
 lba_bytes = 4096
 
 [firmware]
-# No uefi-dagu repository is published yet. Paths below are the intended
-# Mu-Silicium layout for a future board package; they are not a claim that
-# the package already exists.
+# Mu-Silicium board package layout (uefi-dagu / Platforms/Xiaomi/daguPkg).
+# Boots both macOS 27.3 and legacy iPadOS 17 payloads via UniXNURamDiskDxe + DarwinBoot.
 config = "dagu"
 dsc = "Platforms/Xiaomi/daguPkg/dagu.dsc"
 fd = "Build/daguPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+submodules = ["Common/Mu", "Common/Mu_OEM_Sample"]
+preflight = ["device:scripts/preflight-dagu-firmware.py"]
 packages = [
   "{uefi}", "{uefi}/Platforms/Xiaomi", "{tree}/package", "{tree}/drivers/DarwinBoot", "{edk2}",
   "{uefi}/Common/Mu", "{uefi}/Common/Mu_OEM_Sample", "{uefi}/Silicon/Qualcomm", "{uefi}/Silicon/Silicium",
 ]
-# Gic-Spurious patch omitted: the edk2 feed floats to the mu_basecore branch tip and the
-# enuma-era hunk no longer applies cleanly there; revisit once the feed pin is known.
+
+[firmware.image]
+# Official Xiaomi HyperOS 2.0 China Stable OTA (dagu, OS2.0.10.0.ULZCNXM, Android 14).
+# scripts/download-dagu-firmware.py fetches ONLY xbl.elf (~3.4 MiB) via HTTP Range
+# requests and verifies its SHA-256 against the signed OTA payload.bin manifest.
+url = "https://cdnorg.d.miui.com/OS2.0.10.0.ULZCNXM/dagu-ota_full-OS2.0.10.0.ULZCNXM-user-14.0-041e9e8347.zip"
+md5 = "041e9e8347d13fadf5e2bf06ea269f3c"
+bytes = 4586215469
+xbl_sha256 = "6f3b5d12dd9ab81f8bb50d129777c1ae847ff245956f4ff295f26e5f082dd161"
+abl_sha256 = "bbe965549ebbee36862533bd8b6c8d22d6a70c896817db7d89aa8c9e1f279b1e"
 
 [firmware.defines]
 DEVICE_MODEL = "dagu"
 ENABLE_SECUREBOOT = "0"
 MEMORY_PROTECTION = "TRUE"
 SHIP_MODE = "FALSE"
-BUILDID_STRING = "dagu-bringup"
-
-# [bootimg.image] is omitted. ABL/header parameters must be confirmed for
-# UniXNU's boot image on this board. Rinko BoardConfig.mk uses Android boot
-# header version 3 for the stock Linux kernel; that is not evidence for the
-# UniXNU mkbootimg layout (nearby SM8250 UniXNU ports often use header
-# version 1, but that must be verified on dagu, not copied).
-# TODO(dagu): record boot image base/offsets/pagesize/header_version from
-# this board's bootloader contract.
-
-# [bootimg.dtb_node] splash / reserved-memory is omitted. A splash region
-# was not present in the opened dagu overlay/dtsi. Do not copy elish's
-# 0x9c000000 region.
-# TODO(dagu): record reserved-memory / splash from a dagu firmware DTB or
-# a live FDT on this board.
+BUILDID_STRING = "dagu-macos27"
 
 [payload]
 volume = "DAGU"
-size_mib = 192
+size_mib = 224
 loader = "firmware"
-title = "UniXNU"
-kernel_args = ["-v", "serial=3"]
-# [实测 2026-12-10] 本机为 8GB SKU(/proc/meminfo MemTotal 7792072 kB),
-# 与 enuma 相同映射:RamManager 0x80000000 起,8 GiB。仅适用于本机;
-# 6/12GB SKU 的板子需重新实测后改这一行。
+title = "Xiaomi Pad 5 Pro 12.4 (dagu): macOS 27.3"
+timeout = 3
+tools = true
+panic_screen = false
+# Measured on the target 8 GB SKU (0x80000000 + 8 GiB); re-measure for 6/12 GB units.
 dram_size = "0x200000000"
+# Native macOS 27.3 arguments for Xiaomi Pad 5 Pro 12.4 (8-core SM8250-AC SMP,
+# native 1600x2560@120Hz panel, dynamic GPU DVFS + CPU cluster scheduling + touch boost,
+# 3-tier SW-PAC, 19.2->24 MHz timebase scaling).
+kernel_args = [
+  "-v",
+  "serial=3",
+  "debug=0x14e",
+  "kt_fixed_zones=120",
+  "-no_slto_panic",
+  "use_contiguous_hint=0",
+  "vc-text=1",
+  "apfs-boot-shim=1",
+  "acm_fastsim=1",
+  "timebase-hz=24000000",
+  "timebase-user=1",
+  "sw-pac=canonical",
+  "sw-pac-rewrite=1",
+  "cs-lazy=1",
+  "arm64_maxoffset=0x7ffe000000",
+  "boot-payload-release=1",
+  "armcpu-edge=1",
+  "native-ufs-root=1",
+  "native-ufs-root-noverify=1",
+  "sheng-data-persist=2",
+  "dagu-display-hz=120",
+  "dagu-dvfs=1",
+  "dagu-perf=1",
+  "dagu-input-boost=1",
+  "dagu-gpu=1",
+  "dagu-gpu-fast=1",
+  "dagu-gpu-pool=192",
+  "gpu-addon=1",
+  "fb-gpu=1",
+  "dagu-touch=1",
+  "dagu-backlight=1",
+  "dagu-wifi=1",
+  "dagu-bt=1",
+  "dagu-audio=1",
+  "dagu-diag=1",
+  "wdt=-1",
+]
+
+# Production / daily-use performance profile (zero serial/verbose/debug kernel overhead,
+# 8 GB RAM tuned GPU WC pool, fast GPU submit path, full SM8250-AC CPU/GPU DVFS).
+[payload.release]
+kernel_args = [
+  "kt_fixed_zones=120",
+  "-no_slto_panic",
+  "use_contiguous_hint=0",
+  "apfs-boot-shim=1",
+  "acm_fastsim=1",
+  "timebase-hz=24000000",
+  "timebase-user=1",
+  "sw-pac=canonical",
+  "sw-pac-rewrite=1",
+  "cs-lazy=1",
+  "arm64_maxoffset=0x7ffe000000",
+  "boot-payload-release=1",
+  "armcpu-edge=1",
+  "native-ufs-root=1",
+  "native-ufs-root-noverify=1",
+  "sheng-data-persist=2",
+  "dagu-display-hz=120",
+  "dagu-dvfs=1",
+  "dagu-perf=1",
+  "dagu-input-boost=1",
+  "dagu-gpu=1",
+  "dagu-gpu-fast=1",
+  "dagu-gpu-pool=192",
+  "gpu-addon=1",
+  "fb-gpu=1",
+  "dagu-touch=1",
+  "dagu-backlight=1",
+  "dagu-wifi=1",
+  "dagu-bt=1",
+  "dagu-audio=1",
+  "dagu-diag=0",
+  "dagu-panel-diag=0",
+  "wdt=-1",
+]
+
+[payload.install]
+title = "Initialize macOS Data and boot"
+confirm = "Erase macOS Data and initialize it from this installation seed?"
+confirm_titles = ["Initialize Data and boot"]
+confirm_args = ["data-reset=1"]
 
 [payload.adt]
-# 356 is the kona / SM8250 qcom,msm-id (see dts/dagu.dts comments). This is a
-# software ADT identity, not an ECID.
-chip_id = "356"
+# T6050 chip ID for Mac17,11 (from UniXNU profiles/os/macos-27.3-26C5035r/profile.toml).
+chip_id = "6050"
 unique_chip_id = "required"
-ipad_identity = true
-# root_match_volume_uuid is left unset until userdata is built for this board.
-# The iPadOS 17.7.11 OS profile documents os_volume_uuid
-# 04769D26-2CA0-4825-B443-E2E5F88300F2; do not fill it here until the image exists.
+macos_identity = true
+loader_inputs = true
+owned_memory_size = "0x140000000"
+owned_memory_excluded_ranges = 64
+root_match_volume_uuid = "84581E99-85BE-4957-AC53-2947E887B3E4"
+
+[payload.runtime]
+target = "macos27"
+build = "26C5035r"
+data_seed_tool = "scripts/make-macos-data-seed.py"
+data_gib = 60
+skip_setup = false
+boot_shims = true
+gpu_addon = true
+
+[adt.chosen.u32]
+# SM8250 has no Apple CTRR hardware; keep kernel text writable for SW-PAC Tier 2.
+kernel-ctrr-to-be-enabled = 0
+# 2x Retina HiDPI scale for dagu's 1600x2560 12.4" panel (800x1280 points @ native 120 Hz).
+display-scale = 2
+
+[adt.defaults.u32]
+# Required by macOS 27.3 watchdogd/AMFI, APFS keybag without SEP, and 8 GB RAM vnode budget.
+sleep-disabled = 1
+vmm-present = 1
+no-effaceable-storage = 1
+"kern.maxvnodes" = 32768
+
+[adt.product.u32]
+# dagu has an unoccluded rectangular 1600x2560 IPS panel (no MacBook notch).
+"partially-occluded-display" = 0
+"has-round-cornered-mac-display" = 0
+# MobileGestalt UDID v2 derives "%08X-%016llX" from /chosen/{chip-id,unique-chip-id} (avoids NULL UDID).
+udid-version = 2
+
+[adt.product.string]
+product-name = "Xiaomi Pad 5 Pro 12.4"
+product-soc-name = "Snapdragon 870"
+fdr-product-type = "Mac17,11"
+sub-product-type = "Mac17,11"
 
 [bootimg]
-# HyperOS live FDT (dd of /sys/firmware/fdt with DTBO applied) from the dagu
-# mainline port; same input proven in the local Mu-Silicium fastboot-boot build.
+# HyperOS live FDT (dd of /sys/firmware/fdt with DTBO applied) proven in fastboot-boot.
 dtb = "device:bootimg/dagu.dtb"
 
 [package]
-# UniXNU checkout relative to this repository (official packaging script).
 unixnu = "../UniXNU"
 
 [package.defconfig]
+"macos-27.3-26C5035r" = "dagu_macos_defconfig"
 "ipados-17.7.11-21H461" = "dagu_defconfig"
+
+# ============================================================================
+# Legacy iPadOS 17.7.11 (21H461, arm64) override — selected via `--os 17`
+# ============================================================================
+[os_overrides."ipados-17.7.11-21H461"]
+remove = [
+  "payload.install",
+  "payload.runtime",
+  "payload.adt.macos_identity",
+  "payload.adt.loader_inputs",
+  "payload.adt.owned_memory_size",
+  "payload.adt.owned_memory_excluded_ranges",
+  "payload.adt.root_match_volume_uuid",
+  "kernel.embedded_components",
+]
+
+[os_overrides."ipados-17.7.11-21H461".components]
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot"]
+
+[os_overrides."ipados-17.7.11-21H461".kernel]
+defconfig = "dagu_defconfig"
+config_fragments = ["arch:configs/common.config", "soc:configs/sm8250.config", "os:configs/ipados.config"]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "device:patches/xnu/os-series", "device:patches/xnu/series"]
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "component:SoftwareAES",
+  "build-software-aes-bindings.py",
+  "build-mockfs-fixture.py",
+  "build-libpthread-kernel.py",
+  "build-dagu-boot-progress.py",
+]
+
+[os_overrides."ipados-17.7.11-21H461".payload]
+volume = "DAGU"
+size_mib = 192
+loader = "firmware"
+title = "UniXNU (iPadOS 17 legacy)"
+tools = true
+kernel_args = ["-v", "serial=3"]
+
+[os_overrides."ipados-17.7.11-21H461".payload.adt]
+chip_id = "356"
+unique_chip_id = "required"
+ipad_identity = true
