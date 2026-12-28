@@ -15,6 +15,9 @@ name: package
 #   secrets.UNIXNU_GITHUB_PAT   PAT if uefi_repo or darwinboot_repo is private.
 
 on:
+  push:
+    paths:
+      - ".github/workflows/package.yml"
   workflow_dispatch:
     inputs:
       os:
@@ -64,12 +67,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: package-${{ github.ref }}-${{ inputs.os }}
+  group: package-${{ github.ref }}-${{ inputs.os || 'macos-27' }}
   cancel-in-progress: true
 
 jobs:
   package:
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
@@ -85,7 +88,7 @@ jobs:
           fetch-depth: 1
 
       - name: resolve uefi repository
-        if: ${{ inputs.build_uefi }}
+        if: ${{ inputs.build_uefi == true }}
         id: uefi
         env:
           INPUT_REPO: ${{ inputs.uefi_repo }}
@@ -99,7 +102,7 @@ jobs:
           echo "repo=$repo" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
-        if: ${{ inputs.build_uefi }}
+        if: ${{ inputs.build_uefi == true }}
         with:
           repository: ${{ steps.uefi.outputs.repo }}
           ref: ${{ inputs.uefi_ref }}
@@ -147,13 +150,13 @@ jobs:
           UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
           UNIXNU_DTB: bootimg/dagu.dtb
           GITHUB_TOKEN: ${{ github.token }}
-          OS_TARGET: ${{ inputs.os }}
-          BUILD_UEFI: ${{ inputs.build_uefi }}
-          HAS_VENDOR: ${{ inputs.has_vendor_binaries }}
+          OS_TARGET: ${{ inputs.os || 'macos-27' }}
+          BUILD_UEFI: ${{ inputs.build_uefi == true }}
+          HAS_VENDOR: ${{ inputs.has_vendor_binaries == true }}
           HAS_DB_OVERRIDE: ${{ inputs.darwinboot_repo != '' }}
-          ENABLE_SWPAC_TIER1: ${{ inputs.enable_swpac_tier1 }}
-          KEEP_SPOTLIGHT: ${{ inputs.keep_spotlight }}
-          KEEP_TRANSPARENCY: ${{ inputs.keep_transparency }}
+          ENABLE_SWPAC_TIER1: ${{ inputs.enable_swpac_tier1 != false }}
+          KEEP_SPOTLIGHT: ${{ inputs.keep_spotlight == true }}
+          KEEP_TRANSPARENCY: ${{ inputs.keep_transparency == true }}
         run: |
           set -euo pipefail
           extra_args=()
@@ -231,7 +234,7 @@ jobs:
       - name: images
         uses: actions/upload-artifact@v4
         with:
-          name: images-${{ inputs.os }}
+          name: images-${{ inputs.os || 'macos-27' }}
           retention-days: 1
           if-no-files-found: error
           path: |
