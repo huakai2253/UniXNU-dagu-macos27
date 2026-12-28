@@ -15,9 +15,6 @@ name: package
 #   secrets.UNIXNU_GITHUB_PAT   PAT if uefi_repo or darwinboot_repo is private.
 
 on:
-  push:
-    paths:
-      - ".github/workflows/package.yml"
   workflow_dispatch:
     inputs:
       os:
@@ -26,10 +23,10 @@ on:
         options: ["macos-27", "17"]
         default: "macos-27"
       runner:
-        description: "GitHub macOS runner image (fall back to macos-15 if macos-26 queues)"
+        description: "GitHub macOS runner image (macos-15 starts fast; macos-26 may queue)"
         type: choice
-        options: ["macos-26", "macos-15"]
-        default: "macos-26"
+        options: ["macos-15", "macos-26"]
+        default: "macos-15"
       build_uefi:
         description: "Also build UEFI + boot.img in CI (requires uefi_repo; false = kernel+payload+userland only)"
         type: boolean
@@ -171,10 +168,10 @@ jobs:
             # Two-stage macOS 27 flow so Tier 1 static PAC rewriter runs on kernel.macho
             # BEFORE packing the FAT payload and optional Android boot.img.
             cd ../UniXNU
-            ./unixnu defconfig dagu_macos_defconfig -D ../device --os macos-27 "${extra_args[@]}"
-            ./unixnu fetch -D ../device --os macos-27 "${extra_args[@]}"
-            ./unixnu ipsw fetch -D ../device --os macos-27 "${extra_args[@]}"
-            ./unixnu build kernel -D ../device --os macos-27 "${extra_args[@]}"
+            ./unixnu defconfig dagu_macos_defconfig -D ../device --os macos-27 ${extra_args[@]+"${extra_args[@]}"}
+            ./unixnu fetch -D ../device --os macos-27 ${extra_args[@]+"${extra_args[@]}"}
+            ./unixnu ipsw fetch -D ../device --os macos-27 ${extra_args[@]+"${extra_args[@]}"}
+            ./unixnu build kernel -D ../device --os macos-27 ${extra_args[@]+"${extra_args[@]}"}
 
             KERNEL_MACHO="$(find out/dagu/macos-27.3-26C5035r -name kernel.macho -print -quit)"
             if [ -z "$KERNEL_MACHO" ]; then
@@ -213,22 +210,22 @@ jobs:
               cp -f ../device/out/dagu-userland.ngpuadd2 "$METAL_ADDON"
             fi
 
-            ./unixnu build payload -D ../device --os macos-27 --unique-chip-id "$UNIXNU_UNIQUE_CHIP_ID" "${extra_args[@]}"
+            ./unixnu build payload -D ../device --os macos-27 --unique-chip-id "$UNIXNU_UNIQUE_CHIP_ID" ${extra_args[@]+"${extra_args[@]}"}
             if [ "$BUILD_UEFI" = "true" ]; then
-              ./unixnu build firmware -D ../device --os macos-27 --uefi ../uefi-dagu "${extra_args[@]}"
-              ./unixnu bootimg -D ../device --os macos-27 --uefi ../uefi-dagu --dtb ../device/bootimg/dagu.dtb "${extra_args[@]}"
+              ./unixnu build firmware -D ../device --os macos-27 --uefi ../uefi-dagu ${extra_args[@]+"${extra_args[@]}"}
+              ./unixnu bootimg -D ../device --os macos-27 --uefi ../uefi-dagu --dtb ../device/bootimg/dagu.dtb ${extra_args[@]+"${extra_args[@]}"}
             else
               echo "Skipping cloud UEFI/boot.img (build_uefi=false): pair payload.img with locally built out/uefi/Mu-dagu-DEBUG.img."
             fi
           elif [ "$BUILD_UEFI" = "true" ]; then
-            scripts/package.sh --os "$OS_TARGET" --uefi ../uefi-dagu "${extra_args[@]}"
+            scripts/package.sh --os "$OS_TARGET" --uefi ../uefi-dagu ${extra_args[@]+"${extra_args[@]}"}
           else
             cd ../UniXNU
-            ./unixnu defconfig -D ../device --os "$OS_TARGET" "${extra_args[@]}"
-            ./unixnu fetch -D ../device --os "$OS_TARGET" "${extra_args[@]}"
-            ./unixnu ipsw fetch -D ../device --os "$OS_TARGET" "${extra_args[@]}"
-            ./unixnu build kernel -D ../device --os "$OS_TARGET" "${extra_args[@]}"
-            ./unixnu build payload -D ../device --os "$OS_TARGET" --unique-chip-id "$UNIXNU_UNIQUE_CHIP_ID" "${extra_args[@]}"
+            ./unixnu defconfig -D ../device --os "$OS_TARGET" ${extra_args[@]+"${extra_args[@]}"}
+            ./unixnu fetch -D ../device --os "$OS_TARGET" ${extra_args[@]+"${extra_args[@]}"}
+            ./unixnu ipsw fetch -D ../device --os "$OS_TARGET" ${extra_args[@]+"${extra_args[@]}"}
+            ./unixnu build kernel -D ../device --os "$OS_TARGET" ${extra_args[@]+"${extra_args[@]}"}
+            ./unixnu build payload -D ../device --os "$OS_TARGET" --unique-chip-id "$UNIXNU_UNIQUE_CHIP_ID" ${extra_args[@]+"${extra_args[@]}"}
           fi
 
       - name: images
