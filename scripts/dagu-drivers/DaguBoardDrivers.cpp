@@ -45,7 +45,11 @@
 #endif
 #include <stdint.h>
 #include <stddef.h>
+#if __has_include(<stdio.h>)
 #include <stdio.h>
+#elif __has_include(<libkern/libkern.h>)
+#include <libkern/libkern.h>
+#endif
 #include <string.h>
 
 #include "DaguBoardHardware.h"
