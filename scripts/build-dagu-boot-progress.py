@@ -13,7 +13,11 @@ import sys
 ROOT = (
     pathlib.Path(os.environ['UNIXNU_ROOT']).expanduser().resolve()
     if os.environ.get('UNIXNU_ROOT')
-    else (pathlib.Path.cwd().resolve() if (pathlib.Path.cwd() / 'unixnu').is_file() else pathlib.Path(__file__).resolve().parents[1])
+    else (
+        pathlib.Path.cwd().resolve()
+        if ((pathlib.Path.cwd() / 'scripts/kernel_target.py').is_file() or (pathlib.Path.cwd() / 'build/xnu').is_dir() or (pathlib.Path.cwd() / 'unixnu').is_file())
+        else pathlib.Path(__file__).resolve().parents[1]
+    )
 )
 DEVICE = pathlib.Path(os.environ['UNIXNU_DEVICE']).expanduser().resolve() if os.environ.get('UNIXNU_DEVICE') else pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/boot-progress'

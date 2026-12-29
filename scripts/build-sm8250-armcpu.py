@@ -18,7 +18,11 @@ import sys
 ROOT = (
     Path(os.environ["UNIXNU_ROOT"]).expanduser().resolve()
     if os.environ.get("UNIXNU_ROOT")
-    else (Path.cwd().resolve() if (Path.cwd() / "unixnu").is_file() else Path(__file__).resolve().parents[1])
+    else (
+        Path.cwd().resolve()
+        if ((Path.cwd() / "scripts/kernel_target.py").is_file() or (Path.cwd() / "build/xnu").is_dir() or (Path.cwd() / "unixnu").is_file())
+        else Path(__file__).resolve().parents[1]
+    )
 )
 sys.path.insert(0, str(ROOT / "scripts"))
 from kernel_target import TRIPLE, check_object

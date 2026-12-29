@@ -22,7 +22,11 @@ from pathlib import Path
 ROOT = (
     Path(os.environ["UNIXNU_ROOT"]).expanduser().resolve()
     if os.environ.get("UNIXNU_ROOT")
-    else (Path.cwd().resolve() if (Path.cwd() / "unixnu").is_file() else Path(__file__).resolve().parents[1])
+    else (
+        Path.cwd().resolve()
+        if ((Path.cwd() / "scripts/kernel_target.py").is_file() or (Path.cwd() / "build/xnu").is_dir() or (Path.cwd() / "unixnu").is_file())
+        else Path(__file__).resolve().parents[1]
+    )
 )
 sys.path.insert(0, str(ROOT / "scripts"))
 from kernel_target import ARCH, TRIPLE, check_object
@@ -561,11 +565,37 @@ compat_dir.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(archive, compat_dir / "libShengUfs.a")
 
 # build-xnu-4k-baseline.sh requires build/sheng-platform-power/libShengPlatformPower.a when
-# CONFIG_XNU_SHENG_PMGR=y. Emit a clean non-colliding anchor archive (sheng_pmgr_run lives in libShengUfs.a).
+# CONFIG_XNU_SHENG_PMGR=y. Emit a non-colliding anchor plus weak fallback stubs for optional
+# board hooks declared __attribute__((weak_import)) in XNU / RamBlock / Adreno650 / DaguDrivers
+# (Darwin static ld64 requires a definition for every referenced weak_import symbol; any strong
+# definition linked in later overrides these weak defaults automatically).
 pmgr_dir = ROOT / "build/sheng-platform-power"
 pmgr_dir.mkdir(parents=True, exist_ok=True)
 pmgr_src = out / "DaguPmgrAnchor.cpp"
-pmgr_src.write_text('extern "C" { volatile unsigned int dagu_pmgr_archive_anchor = 1U; }\n', encoding="utf-8")
+pmgr_src.write_text(
+    '#include <stdint.h>\n'
+    '#include <stddef.h>\n'
+    'extern "C" {\n'
+    'volatile unsigned int dagu_pmgr_archive_anchor = 1U;\n'
+    '__attribute__((weak)) void native_exit_trace(int pid, const char *name, int status) { (void)pid; (void)name; (void)status; }\n'
+    '__attribute__((weak)) int native_ufs_store_readv(const void *runs, uint32_t count) { (void)runs; (void)count; return 0; }\n'
+    '__attribute__((weak)) unsigned native_ufs_store_gpt_check(void) { return 0U; }\n'
+    '__attribute__((weak)) void boot_progress_poll(void) {}\n'
+    '__attribute__((weak)) void boot_progress_stage(const char *msg) { (void)msg; }\n'
+    '__attribute__((weak)) int boot_log_export_put(uint32_t generation, uint32_t total, uint32_t offset, const void *data, uint32_t size) {\n'
+    '    (void)generation; (void)total; (void)offset; (void)data; (void)size; return 0;\n'
+    '}\n'
+    '__attribute__((weak)) int native_ioa2_audio_publish(void) { return 0; }\n'
+    '__attribute__((weak)) int native_pm_power_source_update(uint8_t soc_pct, uint16_t voltage_mv, int32_t current_ma,\n'
+    '                                                        uint32_t rem_mah, uint32_t full_mah, int32_t temp_mc,\n'
+    '                                                        uint8_t is_charging) {\n'
+    '    (void)soc_pct; (void)voltage_mv; (void)current_ma; (void)rem_mah; (void)full_mah; (void)temp_mc; (void)is_charging; return 0;\n'
+    '}\n'
+    '__attribute__((weak)) int native_hid_publish_report(const uint8_t *report, size_t len) { (void)report; (void)len; return 0; }\n'
+    '__attribute__((weak)) uint32_t avenrun[3] = { 0U, 0U, 0U };\n'
+    '}\n',
+    encoding="utf-8",
+)
 pmgr_obj = out / "DaguPmgrAnchor.o"
 compile_one(pmgr_src, pmgr_obj, [])
 pmgr_archive = pmgr_dir / "libShengPlatformPower.a"

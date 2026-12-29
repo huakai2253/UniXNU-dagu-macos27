@@ -12,7 +12,11 @@ from pathlib import Path
 ROOT = (
     Path(os.environ['UNIXNU_ROOT']).expanduser().resolve()
     if os.environ.get('UNIXNU_ROOT')
-    else (Path.cwd().resolve() if (Path.cwd() / 'unixnu').is_file() else Path(__file__).resolve().parents[1])
+    else (
+        Path.cwd().resolve()
+        if ((Path.cwd() / 'scripts/kernel_target.py').is_file() or (Path.cwd() / 'build/xnu').is_dir() or (Path.cwd() / 'unixnu').is_file())
+        else Path(__file__).resolve().parents[1]
+    )
 )
 DEVICE = Path(os.environ['UNIXNU_DEVICE']).expanduser().resolve() if os.environ.get('UNIXNU_DEVICE') else Path(__file__).resolve().parents[1]
 c_recipe = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bsd_init.o.json').read_text().strip().rstrip(','))
