@@ -32,7 +32,7 @@ procedure = [
 ]
 findings = [
   "scripts/check-dagu.py (42 checks) and scripts/verify-all.sh (9 stages) pass cleanly on WSL2 Ubuntu 24.04 with 0 failures and 0 skipped checks.",
-  "board.toml [kernel] archives use explicit device:scripts/ paths, [payload.runtime] specifies build-boot-runtime.py + native GPU backend + trust_components, and dagu_macos_defconfig includes CONFIG_XNU_OWNER_DATA_VOLUME_UUID for upstream UniXNU macos-26 CI.",
+  "board.toml [kernel] archives use explicit device:scripts/ paths, [payload] size_mib = 256 matches upstream macOS 27.3 payload headroom, [payload.runtime] specifies build-boot-runtime.py + native GPU backend + trust_components, and dagu_macos_defconfig includes CONFIG_XNU_OWNER_DATA_VOLUME_UUID for upstream UniXNU macos-26 CI.",
   "package.yml uses macos-26 (Apple Silicon) with HOMEBREW_NO_AUTO_UPDATE=1, explicit Xcode 26 selection, Bash 3.2 safe array expansion, YAML-validated single-line Stage 0 bootshim + codesign-verified dagu userland addon passed via --gpu-addon, Stage 1 ./unixnu build runtime kernel --init-data, Stage 2 Tier 1 SW-PAC rewriter, and Stage 3 ./unixnu build payload.",
   "01-sw-pac-config-and-keys.patch defines HAS_SW_PAC under __arm64e__ in BCM2837.h so both C and assembly translation units suppress hardware PAC MSRs cleanly.",
   "Legacy iPadOS 17.7.11 unixnu.lock pin (FFT-infra/UniXNU-sm8250-common@166235ec) is preserved while macOS 27.3 adds local socs/sm8250/ patches for xnu-12377 and 3-tier Software PAC.",
@@ -76,7 +76,7 @@ procedure = [
 ]
 findings = [
   "Local EDK2 CLANGPDB AArch64 build in WSL2 compiles DaguBootMenuApp.efi (18,944 B) and packs out/uefi/Mu-dagu-DEBUG.img (1,681,408 B) with 49/49 EDK2 image checks passing.",
-  "board.toml firmware & payload entries keep build_uefi=false cloud checkup decoupled from local Mu-Silicium UEFI while preserving the full uefi-dagu DSC/FDF integration contract.",
+  "board.toml firmware & payload entries (size_mib=256) keep build_uefi=false cloud checkup decoupled from local Mu-Silicium UEFI while preserving the full uefi-dagu DSC/FDF integration contract.",
   "Historical device evidence (2026-12-11/12): Mu-Silicium firmware -> DarwinBoot -> XNU handoff booted via fastboot boot on the unit's 1600x2560 GOP panel (base 0x9C000000, stride 6400) for the legacy iPadOS 17 baseline.",
   "xbl.elf identifies as BOOT.XF.3.2-00304-SM8250-2 (UEFI FD 0x9FC00000+0x300000, Stack 0x9FF90000+0x40000, Display Reserved 0x9C000000+0x2300000, DXE Heap 2 0x93200000+0x5700000).",
   "Stock ABL rejects from-scratch mkbootimg v2/v3 headers; one-shot fastboot boot or stock boot_a repack is required.",
@@ -154,7 +154,7 @@ procedure = [
 findings = [
   "2026-12-10: target unit measured as 8 GB SKU; 6/12 GB units must re-measure.",
   "2026-12-12: DarwinBoot 256 MB early kernel window budget confirmed; early io_map() must stay within dynamic L3 budget.",
-  "board.toml keeps 8 GB RAM tuning (dram_size=0x200000000, kern.maxvnodes=32768, dagu-gpu-pool=192) aligned with upstream UniXNU macOS 27.3 runtime packaging.",
+  "board.toml keeps 8 GB RAM tuning (dram_size=0x200000000, kern.maxvnodes=32768, dagu-gpu-pool=192, payload size_mib=256) aligned with upstream UniXNU macOS 27.3 runtime packaging.",
 ]
 completion = [
   "ADT DRAM range matches the measured SKU and all reserved holes at handoff are accounted for.",
@@ -189,7 +189,7 @@ procedure = [
 ]
 findings = [
   "2026-12-10: LUN0 userdata start 0x290000 / 4096 B sector and 256 GB SKU (/dev/block/sda34) confirmed on target unit.",
-  "build-dagu-ufs.py and build-verified-root-key.py detect assembled ctx.tree roots (scripts/kernel_target.py / build/xnu), and build-dagu-ufs.py emits libShengPlatformPower.a with weak fallback stubs for optional weak_import hooks (native_exit_trace, native_ufs_store_readv/gpt_check, boot_progress_*, boot_log_export_put, native_ioa2/pm/hid, avenrun) required by static arm64e kernel linking.",
+  "build-dagu-ufs.py and build-verified-root-key.py detect assembled ctx.tree roots, and build-dagu-ufs.py emits libShengPlatformPower.a with complete weak fallback stubs for all optional weak_import hooks (native_exit_trace, native_ufs_store_readv/gpt_check, boot_progress_*, boot_log_export_put, native_ioa2/pm/hid, avenrun, arm64_platform_*_hook, native_legacy_panel_off, native_external_display_active, sheng_system_sleeping, sheng_sched_has_active_gpu_render, native_gop_handoff_call/memory) for final static arm64e kernel linking.",
   "DaguPartitionGuard.h 8 MiB-aligned macOS partition planner and OEM partition firewall pass ASan/UBSan self-tests.",
 ]
 completion = [
@@ -363,7 +363,7 @@ procedure = [
   "Leave this area as not-applicable unless a different dagu SKU with a modem is explicitly targeted later.",
 ]
 findings = [
-  "enuma is the 5G cousin in the same tablet family and is not this board. Cellular work belongs on enuma, not on this Wi-Fi dagu port (unchanged across macos-26 cloud packaging updates in board.toml).",
+  "enuma is the 5G cousin in the same tablet family and is not this board. Cellular work belongs on enuma, not on this Wi-Fi dagu port (unchanged across payload size_mib=256 update in board.toml).",
 ]
 completion = [
   "The record continues to mark cellular as outside the scope of the Wi-Fi model.",
@@ -464,7 +464,7 @@ procedure = [
   "Run full XNU kernel/IPSW prelink and arm64e Mach-O codesigning on a macOS host with Xcode.",
 ]
 findings = [
-  "build-dagu-userland.py and archives 01-11 (including all 16 Adreno650 units) passed on macos-26 (run 52509270696); all 9 Dagu*.cpp drivers now guard <stdio.h> with <libkern/libkern.h> for XNU -nostdinc.",
+  "All 12/12 kernel archives (including all 16 Adreno650 units and all 9 Dagu*.cpp board drivers) compiled cleanly on macos-26 (run 52511712291); added the remaining 9 optional ArmCpu/AdrenoPublish weak stubs and raised payload size_mib to 256 MiB for final XNU link, prelink, and payload packing.",
   "dagu-boot-healthy.c guards _POSIX_C_SOURCE to non-Apple builds so Darwin mkdtemp() and IOKit BSD headers compile cleanly under Xcode 26 SDK.",
   "dagu-updater.py self-test verifies A/B trial -> 2x boot failure auto-rollback -> rev 3 healthy commit -> payload SHA-256 tamper rejection.",
   "Legacy iPadOS 17.7.11 macOS-runner build evidence (bp11, run 48920892026) remains documented for historical reference.",

@@ -593,6 +593,17 @@ pmgr_src.write_text(
     '}\n'
     '__attribute__((weak)) int native_hid_publish_report(const uint8_t *report, size_t len) { (void)report; (void)len; return 0; }\n'
     '__attribute__((weak)) uint32_t avenrun[3] = { 0U, 0U, 0U };\n'
+    '__attribute__((weak)) void (*arm64_platform_sleep_hook)(int) = nullptr;\n'
+    '__attribute__((weak)) int (*arm64_platform_idle_enter_hook)(void *, int, int (*)(void)) = nullptr;\n'
+    '__attribute__((weak)) void (*arm64_platform_idle_resume_hook)(void *) = nullptr;\n'
+    '__attribute__((weak)) volatile uint32_t native_legacy_panel_off = 0U;\n'
+    '__attribute__((weak)) volatile uint32_t native_external_display_active = 0U;\n'
+    '__attribute__((weak)) volatile uint32_t sheng_system_sleeping = 0U;\n'
+    '__attribute__((weak)) bool sheng_sched_has_active_gpu_render(void) { return false; }\n'
+    '__attribute__((weak)) int native_gop_handoff_call(uint32_t op, void *task, const void *in, size_t inSize, void *out, size_t outSize) {\n'
+    '    (void)op; (void)task; (void)in; (void)inSize; (void)out; (void)outSize; return -536870201;\n'
+    '}\n'
+    '__attribute__((weak)) void *native_gop_handoff_memory(void) { return nullptr; }\n'
     '}\n',
     encoding="utf-8",
 )

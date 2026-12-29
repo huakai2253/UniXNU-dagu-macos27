@@ -123,7 +123,7 @@ BUILDID_STRING = "dagu-macos27"
 
 [payload]
 volume = "DAGU"
-size_mib = 224
+size_mib = 256
 loader = "firmware"
 title = "Xiaomi Pad 5 Pro 12.4 (dagu): macOS 27.3"
 timeout = 3
