@@ -10,7 +10,11 @@ import pathlib
 import subprocess
 import sys
 
-ROOT = pathlib.Path(os.environ['UNIXNU_ROOT']).expanduser().resolve() if os.environ.get('UNIXNU_ROOT') else pathlib.Path(__file__).resolve().parents[1]
+ROOT = (
+    pathlib.Path(os.environ['UNIXNU_ROOT']).expanduser().resolve()
+    if os.environ.get('UNIXNU_ROOT')
+    else (pathlib.Path.cwd().resolve() if (pathlib.Path.cwd() / 'unixnu').is_file() else pathlib.Path(__file__).resolve().parents[1])
+)
 DEVICE = pathlib.Path(os.environ['UNIXNU_DEVICE']).expanduser().resolve() if os.environ.get('UNIXNU_DEVICE') else pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/boot-progress'
 OUT.mkdir(parents=True, exist_ok=True)

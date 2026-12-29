@@ -63,21 +63,21 @@ archives = [
   "build-corecrypto-14.py",
   "build-corecrypto-14.py --namespace",
   "component:ArmDTPlatform",
-  "build-sm8250-armcpu.py",
+  "device:scripts/build-sm8250-armcpu.py",
   "build-libpthread-kernel.py",
-  "build-dagu-ufs.py",
-  "build-verified-root-key.py",
+  "device:scripts/build-dagu-ufs.py",
+  "device:scripts/build-verified-root-key.py",
   "component:AppleKeyStoreState",
   "component:SoftwareAES",
-  "build-dagu-swpac.py",
-  "build-dagu-adreno650.py",
-  "build-dagu-drivers.py",
+  "device:scripts/build-dagu-swpac.py",
+  "device:scripts/build-dagu-adreno650.py",
+  "device:scripts/build-dagu-drivers.py",
 ]
 
 [kernel.embedded_components]
-ArmCpu = "build-sm8250-armcpu.py"
-RamBlock = "build-dagu-ufs.py"
-VirtioMmioBlock = "build-dagu-ufs.py"
+ArmCpu = "device:scripts/build-sm8250-armcpu.py"
+RamBlock = "device:scripts/build-dagu-ufs.py"
+VirtioMmioBlock = "device:scripts/build-dagu-ufs.py"
 
 [device_tree]
 source = "device:dts/dagu.dts"
@@ -229,8 +229,11 @@ owned_memory_excluded_ranges = 64
 root_match_volume_uuid = "84581E99-85BE-4957-AC53-2947E887B3E4"
 
 [payload.runtime]
+tool = "scripts/build-boot-runtime.py"
 target = "macos27"
 build = "26C5035r"
+gpu_backend = "native"
+trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
 data_seed_tool = "scripts/make-macos-data-seed.py"
 data_gib = 60
 skip_setup = false
@@ -305,7 +308,7 @@ archives = [
   "build-software-aes-bindings.py",
   "build-mockfs-fixture.py",
   "build-libpthread-kernel.py",
-  "build-dagu-boot-progress.py",
+  "device:scripts/build-dagu-boot-progress.py",
 ]
 
 [os_overrides."ipados-17.7.11-21H461".payload]

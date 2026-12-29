@@ -12,7 +12,9 @@
  *   3. Calls dagu_bg_mark_healthy() to commit any trial A/B update slot and reset
  *      boot_attempts=0, preventing false rollback on subsequent reboots.
  */
+#if !defined(__APPLE__)
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <errno.h>
 #include <stdint.h>
 #include <stddef.h>

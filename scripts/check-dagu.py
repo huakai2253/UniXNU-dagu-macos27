@@ -278,7 +278,7 @@ class DiagnosticsRunner:
         dtsi = self.read_text("socs/sm8250/dts/sm8250.dtsi")
         wired_ok = (
             "CONFIG_XNU_NATIVE_ADRENO=y" in defcfg
-            and "build-dagu-adreno650.py" in board["kernel"]["archives"]
+            and any(a.endswith("build-dagu-adreno650.py") for a in board["kernel"]["archives"])
             and board["payload"]["runtime"].get("gpu_addon") is True
             and "0x03d00000" in dtsi and "0x03d6a000" in dtsi and "0x03da0000" in dtsi
         )

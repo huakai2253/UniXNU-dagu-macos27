@@ -15,7 +15,11 @@ from pathlib import Path
 import subprocess
 import sys
 
-ROOT = Path(os.environ["UNIXNU_ROOT"]).expanduser().resolve() if os.environ.get("UNIXNU_ROOT") else Path(__file__).resolve().parents[1]
+ROOT = (
+    Path(os.environ["UNIXNU_ROOT"]).expanduser().resolve()
+    if os.environ.get("UNIXNU_ROOT")
+    else (Path.cwd().resolve() if (Path.cwd() / "unixnu").is_file() else Path(__file__).resolve().parents[1])
+)
 sys.path.insert(0, str(ROOT / "scripts"))
 from kernel_target import TRIPLE, check_object
 src_orig = ROOT / "drivers/ArmCpu/ArmCpu.cpp"
@@ -26,56 +30,39 @@ out = ROOT / "build/armcpu"
 out.mkdir(parents=True, exist_ok=True)
 
 text = src_orig.read_text(encoding="utf-8")
-if "volatile uint32_t armcpu_spi_ipi_base = 0;" not in text:
-    replacements = [
-        (
-            "volatile uint64_t armcpu_ipi_sent = 0;       // SGIs the kernel asked ArmCpu::signalCPU to send\n"
-            "volatile uint64_t armcpu_ipi_selftest_sent = 0;",
-            "volatile uint64_t armcpu_ipi_sent = 0;       // SGIs the kernel asked ArmCpu::signalCPU to send\n"
-            "volatile uint32_t armcpu_spi_ipi_base = 0;   // Top 8 SPIs of GICD (1008 on SM8550, 952 on SM8250)\n"
-            "volatile uint64_t armcpu_ipi_selftest_sent = 0;",
-        ),
-        (
-            "static const uint32_t kIpiSpiBase = 1008;   // INTIDs 1008..1015 stand for 'IPI to logical core 0..7'",
-            "// Software-pended SPIs [armcpu_spi_ipi_base .. +7] stand for 'IPI to logical core 0..7'.",
-        ),
-        (
-            "static void spiIpiConfigure (uintptr_t dist, uint32_t core, uint64_t aff)\n"
-            "{\n"
-            "  const uint32_t id = kIpiSpiBase + core;",
-            "static void spiIpiConfigure (uintptr_t dist, uint32_t core, uint64_t aff)\n"
-            "{\n"
-            "  const uint32_t base = armcpu_spi_ipi_base;\n"
-            "  if (base == 0) { return; }\n"
-            "  const uint32_t id = base + core;",
-        ),
-        (
-            "static void spiIpiSend (uintptr_t dist, uint32_t core)\n"
-            "{\n"
-            "  const uint32_t id = kIpiSpiBase + core;",
-            "static void spiIpiSend (uintptr_t dist, uint32_t core)\n"
-            "{\n"
-            "  const uint32_t base = armcpu_spi_ipi_base;\n"
-            "  if (base == 0) { return; }\n"
-            "  const uint32_t id = base + core;",
-        ),
-        (
-            "  unsigned interrupts = ((read32 (dist, 4) & 31) + 1) * 32;\n"
-            "  for (unsigned id = 32; id < interrupts && id < 1020; id += 32) {",
-            "  unsigned interrupts = ((read32 (dist, 4) & 31) + 1) * 32;\n"
-            "  unsigned capped = interrupts > 1020 ? 1020 : interrupts;\n"
-            "  armcpu_spi_ipi_base = capped >= 1016 ? 1008U : (capped >= 40 ? capped - 8U : 0U);\n"
-            "  for (unsigned id = 32; id < interrupts && id < 1020; id += 32) {",
-        ),
-        (
-            "    } else if (gSpiIpi && (id & 0xffffff) >= kIpiSpiBase && (id & 0xffffff) < kIpiSpiBase + 8) {",
-            "    } else if (gSpiIpi && armcpu_spi_ipi_base != 0 && (id & 0xffffff) >= armcpu_spi_ipi_base && (id & 0xffffff) < armcpu_spi_ipi_base + 8) {",
-        ),
-    ]
-    for old, new in replacements:
-        if old not in text:
-            sys.exit(f"build-sm8250-armcpu: expected pattern not found in ArmCpu.cpp:\n{old}")
-        text = text.replace(old, new, 1)
+if "volatile uint32_t armcpu_spi_ipi_base" not in text:
+    import re
+    # Replace hardcoded kIpiSpiBase (1004 or 1008) with dynamic armcpu_spi_ipi_base
+    # computed from GICD_TYPER: 1004 on 1020-INTID SM8550, 944 on 960-INTID SM8250
+    # (16 contiguous SPIs strictly within one 32-bit GICD word and < interrupts).
+    base_decl = re.search(r"static const uint32_t kIpiSpiBase\s*=\s*\d+;[^\n]*", text)
+    if not base_decl:
+        sys.exit("build-sm8250-armcpu: could not locate kIpiSpiBase declaration in ArmCpu.cpp")
+    text = text.replace(
+        base_decl.group(0),
+        "volatile uint32_t armcpu_spi_ipi_base = 944; // Dynamic GICD SPI-IPI base (1004 on SM8550, 944 on SM8250)",
+        1,
+    )
+    # Remove compile-time static_assert on kIpiSpiBase (now computed dynamically from GICD_TYPER)
+    text = re.sub(
+        r"static_assert\s*\(\s*kIpiSpiBase[\s\S]*?;\s*\n",
+        "",
+        text,
+        count=1,
+    )
+    # Compute armcpu_spi_ipi_base right after reading GICD_TYPER interrupts count
+    gic_anchor = "unsigned interrupts = ((read32 (dist, 4) & 31) + 1) * 32;"
+    if gic_anchor not in text:
+        sys.exit("build-sm8250-armcpu: missing GICD_TYPER interrupts calculation in ArmCpu.cpp")
+    text = text.replace(
+        gic_anchor,
+        gic_anchor + "\n"
+        "  unsigned capped = interrupts > 1020 ? 1020 : interrupts;\n"
+        "  armcpu_spi_ipi_base = capped >= 1020 ? 1004U : (capped >= 64U ? ((capped & ~31U) - 16U) : 0U);",
+        1,
+    )
+    # Replace all remaining runtime references to kIpiSpiBase with armcpu_spi_ipi_base
+    text = re.sub(r"\bkIpiSpiBase\b", "armcpu_spi_ipi_base", text)
 
 staged = out / "ArmCpu.cpp"
 staged.write_text(text, encoding="utf-8")

@@ -13,7 +13,11 @@ from pathlib import Path
 import subprocess
 import sys
 
-ROOT = Path(os.environ["UNIXNU_ROOT"]).expanduser().resolve() if os.environ.get("UNIXNU_ROOT") else Path(__file__).resolve().parents[1]
+ROOT = (
+    Path(os.environ["UNIXNU_ROOT"]).expanduser().resolve()
+    if os.environ.get("UNIXNU_ROOT")
+    else (Path.cwd().resolve() if (Path.cwd() / "unixnu").is_file() else Path(__file__).resolve().parents[1])
+)
 DEVICE = Path(os.environ["UNIXNU_DEVICE"]).expanduser().resolve() if os.environ.get("UNIXNU_DEVICE") else Path(__file__).resolve().parents[1]
 SRC_DIR = next(
     (p for p in (ROOT / "scripts/dagu-swpac", DEVICE / "scripts/dagu-swpac") if (p / "PipaSwPac.cpp").is_file()),
@@ -45,15 +49,20 @@ def build_cmd(source: Path, obj: Path) -> list[str]:
         elif not arg.startswith("-W") and arg not in ("-MD", "-MP"):
             cmd.append(arg)
         i += 1
+    # PipaSwPac.cpp uses explicit guarded inline ldr/str q0..q31 for live NEON register access
+    # and therefore uses -mno-implicit-float (blocks compiler FP while permitting explicit inline Q load/store).
+    fp_flag = "-mno-implicit-float" if source.name == "PipaSwPac.cpp" else "-mgeneral-regs-only"
     cmd.extend([
         "-DXNU_SW_PAC=1",
-        "-mgeneral-regs-only",
+        fp_flag,
         "-Wall", "-Wextra", "-Werror",
         "-Wno-unused-parameter",
         "-Wno-c99-designator",
         "-Wno-reorder-init-list",
         "-Wno-deprecated-enum-enum-conversion",
         "-Wno-unnecessary-virtual-specifier",
+        "-Wno-missing-designated-field-initializers",
+        "-Wno-unknown-warning-option",
         "-I", str(SRC_DIR),
         "-I", str(ROOT / ".cache/xnu-work/osfmk"),
     ])

@@ -19,7 +19,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(os.environ["UNIXNU_ROOT"]).expanduser().resolve() if os.environ.get("UNIXNU_ROOT") else Path(__file__).resolve().parents[1]
+ROOT = (
+    Path(os.environ["UNIXNU_ROOT"]).expanduser().resolve()
+    if os.environ.get("UNIXNU_ROOT")
+    else (Path.cwd().resolve() if (Path.cwd() / "unixnu").is_file() else Path(__file__).resolve().parents[1])
+)
 sys.path.insert(0, str(ROOT / "scripts"))
 from kernel_target import ARCH, TRIPLE, check_object
 
@@ -555,5 +559,17 @@ subprocess.run(["xcrun", "ar", "rcs", str(archive), *[str(o) for o in objects]],
 compat_dir = ROOT / "build/sheng-ufs"
 compat_dir.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(archive, compat_dir / "libShengUfs.a")
+
+# build-xnu-4k-baseline.sh requires build/sheng-platform-power/libShengPlatformPower.a when
+# CONFIG_XNU_SHENG_PMGR=y. Emit a clean non-colliding anchor archive (sheng_pmgr_run lives in libShengUfs.a).
+pmgr_dir = ROOT / "build/sheng-platform-power"
+pmgr_dir.mkdir(parents=True, exist_ok=True)
+pmgr_src = out / "DaguPmgrAnchor.cpp"
+pmgr_src.write_text('extern "C" { volatile unsigned int dagu_pmgr_archive_anchor = 1U; }\n', encoding="utf-8")
+pmgr_obj = out / "DaguPmgrAnchor.o"
+compile_one(pmgr_src, pmgr_obj, [])
+pmgr_archive = pmgr_dir / "libShengPlatformPower.a"
+pmgr_archive.unlink(missing_ok=True)
+subprocess.run(["xcrun", "ar", "rcs", str(pmgr_archive), str(pmgr_obj)], check=True)
 
 print(f"PASS: DaguUfs -Werror build ({len(objects)} objects) and {TRIPLE} audit ({archive})")

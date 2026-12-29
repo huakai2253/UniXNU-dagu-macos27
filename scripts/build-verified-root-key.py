@@ -13,7 +13,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(os.environ["UNIXNU_ROOT"]).expanduser().resolve() if os.environ.get("UNIXNU_ROOT") else Path(__file__).resolve().parents[1]
+ROOT = (
+    Path(os.environ["UNIXNU_ROOT"]).expanduser().resolve()
+    if os.environ.get("UNIXNU_ROOT")
+    else (Path.cwd().resolve() if (Path.cwd() / "unixnu").is_file() else Path(__file__).resolve().parents[1])
+)
 VR_KEY_BYTES = 395
 
 parser = argparse.ArgumentParser(description=__doc__)

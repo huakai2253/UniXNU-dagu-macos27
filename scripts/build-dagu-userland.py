@@ -306,7 +306,7 @@ def build_macos_arm64e(overlay_dir: Path, cross_clang: Path | None, sdk: Path | 
     if cross_clang and cross_clang.is_file():
         cc = [str(cross_clang)]
     elif sys.platform == "darwin":
-        cc = ["xcrun", "clang", "-arch", "arm64e", "-mmacosx-version-min=27.0"]
+        cc = ["xcrun", "clang", "-arch", "arm64e", "-mmacosx-version-min=15.0"]
     else:
         raise SystemExit("macOS arm64e build requires --cross-clang (arm64e-macos27-clang) or a macOS host")
 
@@ -327,11 +327,26 @@ def build_macos_arm64e(overlay_dir: Path, cross_clang: Path | None, sdk: Path | 
         magic, cputype, subtype = struct.unpack_from("<III", hdr, 0)
         if (magic, cputype, subtype & 0xFFFFFF) != (0xFEEDFACF, 0x0100000C, 2):
             raise SystemExit(f"{exe} is not arm64e Mach-O ({magic:#x}, {cputype:#x}, {subtype:#x})")
-        sig_out = subprocess.check_output(
-            [sys.executable, str(SIGNER), "--identifier", ident, str(exe)], text=True
-        )
-        cdh = parse_cdhash(sig_out)
-        subprocess.run([sys.executable, str(SIGNER), "--verify", str(exe)], check=True, stdout=subprocess.DEVNULL)
+        if sys.platform == "darwin" and not (cross_clang and cross_clang.is_file()):
+            subprocess.run(
+                ["codesign", "--force", "--sign", "-", "--pagesize", "4096", "--identifier", ident, str(exe)],
+                check=True,
+            )
+            subprocess.run(["codesign", "--verify", "--strict", str(exe)], check=True)
+            detail = subprocess.run(
+                ["codesign", "--display", "--verbose=4", str(exe)],
+                check=True, capture_output=True, text=True,
+            ).stderr
+            m = re.search(r"^CDHash=([0-9a-f]{40})$", detail, re.M)
+            if not m:
+                raise SystemExit(f"Failed to parse CDHash from codesign output for {exe}:\n{detail}")
+            cdh = m.group(1)
+        else:
+            sig_out = subprocess.check_output(
+                [sys.executable, str(SIGNER), "--identifier", ident, str(exe)], text=True
+            )
+            cdh = parse_cdhash(sig_out)
+            subprocess.run([sys.executable, str(SIGNER), "--verify", str(exe)], check=True, stdout=subprocess.DEVNULL)
         cdhashes[bin_name] = {"identifier": ident, "cdhash": cdh, "bytes": exe.stat().st_size}
 
     trust_out.write_text(json.dumps(cdhashes, indent=2) + "\n", encoding="utf-8")

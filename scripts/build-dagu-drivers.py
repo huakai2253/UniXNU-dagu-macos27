@@ -11,7 +11,11 @@ import os
 import subprocess
 from pathlib import Path
 
-ROOT = Path(os.environ["UNIXNU_ROOT"]).expanduser().resolve() if os.environ.get("UNIXNU_ROOT") else Path(__file__).resolve().parents[1]
+ROOT = (
+    Path(os.environ["UNIXNU_ROOT"]).expanduser().resolve()
+    if os.environ.get("UNIXNU_ROOT")
+    else (Path.cwd().resolve() if (Path.cwd() / "unixnu").is_file() else Path(__file__).resolve().parents[1])
+)
 DEVICE = Path(os.environ["UNIXNU_DEVICE"]).expanduser().resolve() if os.environ.get("UNIXNU_DEVICE") else Path(__file__).resolve().parents[1]
 SRC_DIR = next(
     (p for p in (ROOT / "scripts/dagu-drivers", DEVICE / "scripts/dagu-drivers") if (p / "DaguBoardDrivers.cpp").is_file()),
@@ -50,6 +54,8 @@ def build_cmd(source: Path, obj: Path) -> list[str]:
         "-Wno-reorder-init-list",
         "-Wno-deprecated-enum-enum-conversion",
         "-Wno-unnecessary-virtual-specifier",
+        "-Wno-missing-designated-field-initializers",
+        "-Wno-unknown-warning-option",
         "-mgeneral-regs-only",
         "-I", str(SRC_DIR),
         "-I", str(ROOT / ".cache/xnu-work/osfmk"),

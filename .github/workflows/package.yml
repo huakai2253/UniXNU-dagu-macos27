@@ -1,12 +1,12 @@
 name: package
 
 # UniXNU packaging workflow for dagu (Xiaomi Pad 5 Pro 12.4, SM8250-AC).
-# Default target: macOS 27.3 (26C5035r / Mac17,11) with 3-tier Software PAC.
+# Default target: macOS 27.3 (26C5035r / Mac17,11) with 3-tier Software PAC on macos-26.
 #
 # Quickest cloud setup (no separate uefi_repo needed):
 #   1. Set repository secret UNIXNU_UNIQUE_CHIP_ID (any 8 hex digits, e.g. A1B2C3D4).
-#   2. Trigger workflow with default `build_uefi: false` -> builds XNU 12377 kernel.macho
-#      (Tier 1 PAC rewritten), macOS 27.3 payload.img, and arm64e dagu-userland.ngpuadd2.
+#   2. Trigger workflow with default `build_uefi: false` on `macos-26` -> builds XNU 12377
+#      kernel.macho (Tier 1 PAC rewritten), macOS 27.3 payload.img, and arm64e dagu-userland.ngpuadd2.
 #   3. Pair with your locally built WSL2 UEFI image (out/uefi/Mu-dagu-DEBUG.img).
 #   4. Delete the workflow run after downloading artifacts (seed is embedded in payload).
 #
@@ -23,10 +23,10 @@ on:
         options: ["macos-27", "17"]
         default: "macos-27"
       runner:
-        description: "GitHub macOS runner image (macos-15-intel avoids ARM64 runner queue)"
+        description: "GitHub macOS Apple Silicon runner (macos-26 recommended; macos-15 fallback)"
         type: choice
-        options: ["macos-15-intel", "macos-15", "macos-14", "macos-26"]
-        default: "macos-15-intel"
+        options: ["macos-26", "macos-15"]
+        default: "macos-26"
       build_uefi:
         description: "Also build UEFI + boot.img in CI (requires uefi_repo; false = kernel+payload+userland only)"
         type: boolean
@@ -70,7 +70,9 @@ concurrency:
 jobs:
   package:
     runs-on: ${{ inputs.runner || 'macos-26' }}
-    timeout-minutes: 240
+    timeout-minutes: 300
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
     steps:
       - uses: actions/checkout@v4
         with:
@@ -115,24 +117,47 @@ jobs:
           path: darwinboot-override
           token: ${{ secrets.UNIXNU_GITHUB_PAT || github.token }}
 
+      - name: select Xcode
+        run: |
+          XCODE_DEV=""
+          if [ -d "/Applications/Xcode_26.6.app/Contents/Developer" ]; then
+            XCODE_DEV="/Applications/Xcode_26.6.app/Contents/Developer"
+          else
+            LATEST_26=$(ls -d /Applications/Xcode_26.*.app 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$LATEST_26" ] && [ -d "$LATEST_26/Contents/Developer" ]; then
+              XCODE_DEV="$LATEST_26/Contents/Developer"
+            elif [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+              XCODE_DEV="/Applications/Xcode.app/Contents/Developer"
+            fi
+          fi
+          [ -n "$XCODE_DEV" ] || { echo "No usable Xcode installation found under /Applications" >&2; exit 1; }
+          echo "DEVELOPER_DIR=$XCODE_DEV" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XCODE_DEV" xcodebuild -version
+          DEVELOPER_DIR="$XCODE_DEV" xcrun --sdk iphoneos --show-sdk-version
+
       - name: tools
         run: |
-          brew install dtc llvm lld cmake mtools blacktop/tap/ipsw
-          if ! command -v unifdef >/dev/null 2>&1; then
-            brew install unifdef
-            echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
-          fi
+          brew install dtc llvm lld cmake mtools ninja bison pkgconf blacktop/tap/ipsw unifdef zstd openssl@3
+          LLVM_PREFIX="$(brew --prefix llvm)"
+          LLD_PREFIX="$(brew --prefix lld)"
+          BISON_PREFIX="$(brew --prefix bison)"
+          # Keep Homebrew llvm OFF PATH so Xcode clang compiles XNU/macOS cleanly.
+          echo "$BISON_PREFIX/bin" >> "$GITHUB_PATH"
+          TOOLCHAIN_DIR="$(pwd)/uefi-toolchain"
+          mkdir -p "$TOOLCHAIN_DIR"
+          for name in clang llvm-lib llvm-rc llvm-nm llvm-objcopy; do
+            ln -sf "$LLVM_PREFIX/bin/$name" "$TOOLCHAIN_DIR/$name"
+          done
+          ln -sf "$LLD_PREFIX/bin/lld-link" "$TOOLCHAIN_DIR/lld-link"
+          echo "CLANG_BIN=$TOOLCHAIN_DIR/" >> "$GITHUB_ENV"
+
           ok=1
           for t in clang xcodebuild make git ninja cmake dtc fdtget fdtput aea compression_tool \
-                   mformat mcopy ipsw; do
+                   mformat mcopy ipsw unifdef zstd; do
             command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
           done
-          LLVM_BIN="$(brew --prefix llvm)/bin"
-          LLD_BIN="$(brew --prefix lld)/bin"
-          echo "$LLVM_BIN" >> "$GITHUB_PATH"
-          echo "$LLD_BIN" >> "$GITHUB_PATH"
           for t in lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy; do
-            [ -f "$LLVM_BIN/$t" ] || [ -f "$LLD_BIN/$t" ] || { echo "missing tool: $t"; ok=0; }
+            [ -x "$TOOLCHAIN_DIR/$t" ] || { echo "missing LLVM tool: $t"; ok=0; }
           done
           [ "$ok" = 1 ]
 
@@ -149,6 +174,7 @@ jobs:
         working-directory: device
         env:
           UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+          UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
           UNIXNU_DTB: bootimg/dagu.dtb
           GITHUB_TOKEN: ${{ github.token }}
           OS_TARGET: ${{ inputs.os || 'macos-27' }}
@@ -160,6 +186,9 @@ jobs:
           KEEP_TRANSPARENCY: ${{ inputs.keep_transparency == true }}
         run: |
           set -euo pipefail
+          if [ -z "$UNIXNU_LAB_PASSWORD" ]; then
+            export UNIXNU_LAB_PASSWORD="password"
+          fi
           extra_args=()
           if [ "$HAS_DB_OVERRIDE" = "true" ]; then
             extra_args+=(--local-module "DarwinBoot=../darwinboot-override")
@@ -168,31 +197,35 @@ jobs:
             export UNIXNU_FIRMWARE_DEFINES="HAS_VENDOR_BINARIES=0"
           fi
 
-          if [ "$OS_TARGET" = "macos-27" ] && [ "$ENABLE_SWPAC_TIER1" = "true" ]; then
-            # Two-stage macOS 27 flow so Tier 1 static PAC rewriter runs on kernel.macho
-            # BEFORE packing the FAT payload and optional Android boot.img.
+          if [ "$OS_TARGET" = "macos-27" ]; then
             cd ../UniXNU
             ./unixnu defconfig dagu_macos_defconfig -D ../device --os macos-27 ${extra_args[@]+"${extra_args[@]}"}
             ./unixnu fetch -D ../device --os macos-27 ${extra_args[@]+"${extra_args[@]}"}
             ./unixnu ipsw fetch -D ../device --os macos-27 ${extra_args[@]+"${extra_args[@]}"}
-            ./unixnu build kernel -D ../device --os macos-27 ${extra_args[@]+"${extra_args[@]}"}
 
-            KERNEL_MACHO="$(find out/dagu/macos-27.3-26C5035r -name kernel.macho -print -quit)"
-            if [ -z "$KERNEL_MACHO" ]; then
-              echo "FAIL: kernel.macho not found after kernel build" >&2
-              exit 1
-            fi
-            python3 ../device/scripts/rewrite-arm64e-pac.py \
-              "$KERNEL_MACHO" \
-              --output "${KERNEL_MACHO}.swpac" \
-              --allow-arm64 --verify --stats --json | tee "${KERNEL_MACHO}.swpac.json"
-            mv "${KERNEL_MACHO}.swpac" "$KERNEL_MACHO"
-
-            # Build & 4 KiB ad-hoc sign Stage 2 arm64e LaunchDaemons + 8 GB perf overlay + shader cache
+            # Stage 0: Build macOS 27 APFS boot shim (apfs_boot_util) + dagu arm64e LaunchDaemons
+            # & 8 GB RAM perf overlay into a codesign-verified NGPUADD2 base addon. Passing this
+            # addon via --gpu-addon lets build-boot-runtime.py skip Adreno740-only NativeMetal
+            # while still staging all macOS 27 helpers (absent-service, power-bridge, .skipbuddy,
+            # desktop jobs) and sealing every CDHash into owner-trust.bundle.
+            python3 - <<'PY'
+import importlib.util, tempfile
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("bbr", Path("scripts/build-boot-runtime.py"))
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+out = Path("../device/out")
+out.mkdir(parents=True, exist_ok=True)
+with tempfile.TemporaryDirectory() as td:
+    addon = mod.build_boot_shims(Path(td), pagesize=4096)
+    (out / "dagu-bootshim-base.ngpuadd2").write_bytes(addon.read_bytes())
+print("PASS: built bootshim/apfs_boot_util base NGPUADD2")
+PY
             userland_args=(
               --mode macos-arm64e
               --overlay-dir ../device/out/dagu-rootfs-overlay
-              --addon-out ../device/out/dagu-userland.ngpuadd2
+              --merge-addon ../device/out/dagu-bootshim-base.ngpuadd2
+              --addon-out ../device/out/dagu-userland-stage0.ngpuadd2
               --trust-out ../device/out/dagu-userland-trust.json
             )
             if [ "$KEEP_SPOTLIGHT" = "true" ]; then
@@ -201,20 +234,48 @@ jobs:
             if [ "$KEEP_TRANSPARENCY" = "true" ]; then
               userland_args+=(--keep-transparency)
             fi
-            METAL_ADDON="$(find out/dagu/macos-27.3-26C5035r -name '*.gpuaddon' -print -quit || true)"
-            TRUST_BUNDLE="$(find out/dagu/macos-27.3-26C5035r -name '*.trustcache' -print -quit || true)"
-            if [ -n "$METAL_ADDON" ]; then
-              userland_args+=(--merge-addon "$METAL_ADDON")
-            fi
-            if [ -n "$TRUST_BUNDLE" ]; then
-              userland_args+=(--merge-trustcache "$TRUST_BUNDLE")
-            fi
             python3 ../device/scripts/build-dagu-userland.py "${userland_args[@]}"
-            if [ -n "$METAL_ADDON" ]; then
-              cp -f ../device/out/dagu-userland.ngpuadd2 "$METAL_ADDON"
+
+            # Stage 1: Prepare macOS 27 Data seed + merged runtime addon + owner TrustCache,
+            # bind CONFIG_XNU_OWNER_DATA_VOLUME_UUID, compile XNU 12377 + all 12 dagu archives,
+            # and prelink kernel.macho.
+            ./unixnu build runtime kernel -D ../device --os macos-27 \
+              --init-data \
+              --gpu-addon ../device/out/dagu-userland-stage0.ngpuadd2 \
+              ${extra_args[@]+"${extra_args[@]}"}
+
+            # Stage 2: Tier 1 offline static ARM64e PAC/LRCPC/PSTATE rewriter on kernel.macho
+            KERNEL_MACHO="$(find out/dagu/macos-27.3-26C5035r -name kernel.macho -print -quit)"
+            if [ -z "$KERNEL_MACHO" ]; then
+              echo "FAIL: kernel.macho not found after kernel build" >&2
+              exit 1
+            fi
+            if [ "$ENABLE_SWPAC_TIER1" = "true" ]; then
+              python3 ../device/scripts/rewrite-arm64e-pac.py \
+                "$KERNEL_MACHO" \
+                --output "${KERNEL_MACHO}.swpac" \
+                --allow-arm64 --verify --stats --json | tee "${KERNEL_MACHO}.swpac.json"
+              mv "${KERNEL_MACHO}.swpac" "$KERNEL_MACHO"
             fi
 
-            ./unixnu build payload -D ../device --os macos-27 --unique-chip-id "$UNIXNU_UNIQUE_CHIP_ID" ${extra_args[@]+"${extra_args[@]}"}
+            # Stage 3: Pack macOS 27.3 FAT payload.img using the exact runtime outputs from Stage 1
+            RUNTIME_GEN="$(find out/dagu/macos-27.3-26C5035r -path '*/runtime/generated.json' -print -quit)"
+            if [ -z "$RUNTIME_GEN" ]; then
+              echo "FAIL: runtime/generated.json not found after runtime build" >&2
+              exit 1
+            fi
+            DATA_SEED="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["data_ramdisk"])' "$RUNTIME_GEN")"
+            FINAL_ADDON="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["gpu_addon"])' "$RUNTIME_GEN")"
+            FINAL_TRUST="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["trust_cache"])' "$RUNTIME_GEN")"
+            cp -f "$FINAL_ADDON" ../device/out/dagu-userland.ngpuadd2
+
+            ./unixnu build payload -D ../device --os macos-27 \
+              --unique-chip-id "$UNIXNU_UNIQUE_CHIP_ID" \
+              --data-ramdisk "$DATA_SEED" \
+              --gpu-addon "$FINAL_ADDON" \
+              --owner-trust-cache "$FINAL_TRUST" \
+              ${extra_args[@]+"${extra_args[@]}"}
+
             if [ "$BUILD_UEFI" = "true" ]; then
               ./unixnu build firmware -D ../device --os macos-27 --uefi ../uefi-dagu ${extra_args[@]+"${extra_args[@]}"}
               ./unixnu bootimg -D ../device --os macos-27 --uefi ../uefi-dagu --dtb ../device/bootimg/dagu.dtb ${extra_args[@]+"${extra_args[@]}"}
@@ -244,5 +305,8 @@ jobs:
             UniXNU/out/dagu/*/*/kernel/kernel.macho
             UniXNU/out/dagu/*/*/kernel/kernel.macho.swpac.json
             UniXNU/out/dagu/*/*/package.manifest.json
+            UniXNU/out/dagu/*/*/runtime/data.dbr
+            UniXNU/out/dagu/*/*/runtime/inputs.json
+            UniXNU/out/dagu/*/*/runtime/generated.json
             device/out/dagu-userland.ngpuadd2
             device/out/dagu-userland-trust.json

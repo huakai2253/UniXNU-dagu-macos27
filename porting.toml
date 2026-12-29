@@ -31,7 +31,10 @@ procedure = [
   "Validate all cross-file invariants, DTS compilation, Kconfig flags, SW-PAC rewriter tests, and porting record via bash scripts/verify-all.sh.",
 ]
 findings = [
-  "scripts/check-dagu.py (38 checks) and scripts/verify-all.sh (9 stages) pass cleanly on WSL2 Ubuntu 24.04 with 0 failures and 0 skipped checks.",
+  "scripts/check-dagu.py (42 checks) and scripts/verify-all.sh (9 stages) pass cleanly on WSL2 Ubuntu 24.04 with 0 failures and 0 skipped checks.",
+  "board.toml [kernel] archives use explicit device:scripts/ paths, [payload.runtime] specifies build-boot-runtime.py + native GPU backend + trust_components, and dagu_macos_defconfig includes CONFIG_XNU_OWNER_DATA_VOLUME_UUID for upstream UniXNU macos-26 CI.",
+  "package.yml uses macos-26 (Apple Silicon) with HOMEBREW_NO_AUTO_UPDATE=1, explicit Xcode 26 selection, Bash 3.2 safe array expansion, Stage 0 bootshim + codesign-verified dagu userland addon passed via --gpu-addon, Stage 1 ./unixnu build runtime kernel --init-data, Stage 2 Tier 1 SW-PAC rewriter, and Stage 3 ./unixnu build payload.",
+  "01-sw-pac-config-and-keys.patch defines HAS_SW_PAC under __arm64e__ in BCM2837.h so both C and assembly translation units suppress hardware PAC MSRs cleanly.",
   "Legacy iPadOS 17.7.11 unixnu.lock pin (FFT-infra/UniXNU-sm8250-common@166235ec) is preserved while macOS 27.3 adds local socs/sm8250/ patches for xnu-12377 and 3-tier Software PAC.",
   "Unknown measured values (userdata last_lba, non-8 GB RAM SKUs, per-device firmware SHA-256s) remain explicit TODOs rather than invented numbers.",
 ]
@@ -73,6 +76,7 @@ procedure = [
 ]
 findings = [
   "Local EDK2 CLANGPDB AArch64 build in WSL2 compiles DaguBootMenuApp.efi (18,944 B) and packs out/uefi/Mu-dagu-DEBUG.img (1,681,408 B) with 49/49 EDK2 image checks passing.",
+  "board.toml firmware & payload entries keep build_uefi=false cloud checkup decoupled from local Mu-Silicium UEFI while preserving the full uefi-dagu DSC/FDF integration contract.",
   "Historical device evidence (2026-12-11/12): Mu-Silicium firmware -> DarwinBoot -> XNU handoff booted via fastboot boot on the unit's 1600x2560 GOP panel (base 0x9C000000, stride 6400) for the legacy iPadOS 17 baseline.",
   "xbl.elf identifies as BOOT.XF.3.2-00304-SM8250-2 (UEFI FD 0x9FC00000+0x300000, Stack 0x9FF90000+0x40000, Display Reserved 0x9C000000+0x2300000, DXE Heap 2 0x93200000+0x5700000).",
   "Stock ABL rejects from-scratch mkbootimg v2/v3 headers; one-shot fastboot boot or stock boot_a repack is required.",
@@ -97,7 +101,7 @@ evidence = [
 id = "cpu"
 status = "host-verified"
 components = []
-paths = ["dts/dagu.dts", "feeds.toml", "scripts/build-sm8250-armcpu.py", "scripts/dagu-swpac/**", "scripts/dagu-drivers/DaguDynamicScheduler.h"]
+paths = ["dts/dagu.dts", "feeds.toml", "scripts/build-sm8250-armcpu.py", "scripts/build-dagu-swpac.py", "scripts/dagu-swpac/**", "scripts/dagu-drivers/DaguDynamicScheduler.h"]
 inputs = [
   "SoC include dts/sm8250.dtsi: eight Kryo 585 cores (cpu@0..@300 Cortex-A55 Silver, cpu@400..@700 Cortex-A77 Gold/Prime), timebase-frequency 19200000, psci method smc.",
   "GICv3 at 0x17a00000 (distributor 64 KiB) and 0x17a60000 (redistributors), compatible arm,gic-v3.",
@@ -114,6 +118,7 @@ procedure = [
 ]
 findings = [
   "SW-PAC static rewriter, trap-once code patcher, and EL0/EL1 emulator unit tests pass on host.",
+  "build-sm8250-armcpu.py updated to match upstream ArmCpu 16-slot SPI IPI layout (kIpiSpiBase -> runtime armcpu_spi_ipi_base = 944 on 960-INTID SM8250, 1004 on 1020-INTID SM8550) and cwd-based UniXNU tree resolution.",
   "Dynamic scheduler thermal pressure transitions and frequency-cap logic pass under ASan/UBSan.",
 ]
 completion = [
@@ -149,6 +154,7 @@ procedure = [
 findings = [
   "2026-12-10: target unit measured as 8 GB SKU; 6/12 GB units must re-measure.",
   "2026-12-12: DarwinBoot 256 MB early kernel window budget confirmed; early io_map() must stay within dynamic L3 budget.",
+  "board.toml keeps 8 GB RAM tuning (dram_size=0x200000000, kern.maxvnodes=32768, dagu-gpu-pool=192) aligned with upstream UniXNU macOS 27.3 runtime packaging.",
 ]
 completion = [
   "ADT DRAM range matches the measured SKU and all reserved holes at handoff are accounted for.",
@@ -183,6 +189,7 @@ procedure = [
 ]
 findings = [
   "2026-12-10: LUN0 userdata start 0x290000 / 4096 B sector and 256 GB SKU (/dev/block/sda34) confirmed on target unit.",
+  "build-dagu-ufs.py and build-verified-root-key.py resolve cwd-based UniXNU trees under device:scripts/ execution, and build-dagu-ufs.py emits the non-colliding libShengPlatformPower.a anchor required by build-xnu-4k-baseline.sh.",
   "DaguPartitionGuard.h 8 MiB-aligned macOS partition planner and OEM partition firewall pass ASan/UBSan self-tests.",
 ]
 completion = [
@@ -290,6 +297,7 @@ procedure = [
 ]
 findings = [
   "All 16 Adreno650 units (including NativeAdrenoA650Pipeline.cpp) and ArmSmmu4K are wired cleanly; 30 unused upstream Adreno 740 files were audited and removed.",
+  "build-dagu-adreno650.py resolves cwd-based UniXNU trees under device:scripts/ invocation, mirrors libAdreno650.a to build/adreno740/libAdreno740.a for upstream build-xnu-4k-baseline.sh, and uses Xcode 26 compatible -Werror flags.",
   "NativeAdrenoA650Pipeline.o compiles cleanly for AArch64 (-mgeneral-regs-only, 0 static ctors, 0 FP/NEON) and exports NativeAdrenoA650StartAndPublish.",
   "DaguGpuProbe.cpp passes ASan/UBSan tests covering AOP cmd-db parsing, TrustZone SCM PAS, SMMU bring-up, LLCC v2 + UBWC 4.0 programming, GX idle collapse, and dynamic 7-level OPP DVFS.",
 ]
@@ -355,7 +363,7 @@ procedure = [
   "Leave this area as not-applicable unless a different dagu SKU with a modem is explicitly targeted later.",
 ]
 findings = [
-  "enuma is the 5G cousin in the same tablet family and is not this board. Cellular work belongs on enuma, not on this Wi-Fi dagu port.",
+  "enuma is the 5G cousin in the same tablet family and is not this board. Cellular work belongs on enuma, not on this Wi-Fi dagu port (unchanged across macos-26 cloud packaging updates in board.toml).",
 ]
 completion = [
   "The record continues to mark cellular as outside the scope of the Wi-Fi model.",
@@ -440,7 +448,7 @@ evidence = [
 id = "packaging"
 status = "host-verified"
 components = []
-paths = ["scripts/package.sh", "scripts/build-dagu-userland.py", "scripts/make-macos-data-seed-linux.py", "scripts/build-macos27-metal-addon.py", "scripts/dagu-updater/**", "scripts/dagu-recovery/**", "patches/**", "board.toml"]
+paths = ["scripts/package.sh", "scripts/build-dagu-drivers.py", "scripts/build-dagu-userland.py", "scripts/dagu-userland/**", "scripts/make-macos-data-seed-linux.py", "scripts/build-macos27-metal-addon.py", "scripts/dagu-updater/**", "scripts/dagu-recovery/**", "patches/**", "board.toml"]
 inputs = [
   "Primary OS profile macos-27.3-26C5035r (Mac17,11, xnu-12377.121.6) + legacy ipados-17.7.11-21H461 under [os_overrides].",
   "Local userland overlay staging (out/dagu-rootfs-overlay/) and APFS Metal/userland addon (out/dagu-userland.ngpuadd2).",
@@ -456,7 +464,8 @@ procedure = [
   "Run full XNU kernel/IPSW prelink and arm64e Mach-O codesigning on a macOS host with Xcode.",
 ]
 findings = [
-  "build-dagu-userland.py produces verified out/dagu-userland.ngpuadd2 (8 files, 136,264 B, 85 APFS tree nodes).",
+  "build-dagu-userland.py produces verified out/dagu-userland.ngpuadd2, targets -mmacosx-version-min=15.0 on macOS hosts, and signs arm64e LaunchDaemons with native codesign --pagesize 4096 --verify --strict for seamless upstream build-boot-runtime.py integration.",
+  "dagu-boot-healthy.c guards _POSIX_C_SOURCE to non-Apple builds so Darwin mkdtemp() and IOKit BSD headers compile cleanly under Xcode 26 SDK.",
   "dagu-updater.py self-test verifies A/B trial -> 2x boot failure auto-rollback -> rev 3 healthy commit -> payload SHA-256 tamper rejection.",
   "Legacy iPadOS 17.7.11 macOS-runner build evidence (bp11, run 48920892026) remains documented for historical reference.",
 ]
@@ -478,7 +487,7 @@ evidence = [
 id = "diagnostics"
 status = "device-verified"
 components = []
-paths = ["scripts/verify-all.sh", "scripts/check-dagu.py", "scripts/dagu-device-toolkit.py", "scripts/dagu-drivers/DaguDriversSelfTest.c", "scripts/dagu-drivers/host_xnu_stubs/DaguBoardDriversHostTest.cpp", "scripts/dagu-boot-progress/**", "unixnu.lock"]
+paths = ["scripts/verify-all.sh", "scripts/check-dagu.py", "scripts/dagu-device-toolkit.py", "scripts/dagu-drivers/DaguDriversSelfTest.c", "scripts/dagu-drivers/host_xnu_stubs/DaguBoardDriversHostTest.cpp", "scripts/build-dagu-boot-progress.py", "scripts/dagu-boot-progress/**", "unixnu.lock"]
 inputs = [
   "Unified 9-stage verification script scripts/verify-all.sh + 38-check structural/invariant checker scripts/check-dagu.py.",
   "Post-unlock live hardware toolkit scripts/dagu-device-toolkit.py (probe, pull-firmware, safe-boot, self-test).",
@@ -492,7 +501,7 @@ procedure = [
   "Use scripts/dagu-device-toolkit.py probe and safe-boot on the unlocked tablet for live bring-up diagnostics.",
 ]
 findings = [
-  "All 9 stages of scripts/verify-all.sh and all 38 checks of scripts/check-dagu.py pass cleanly with 0 failures and 0 skipped checks.",
+  "All 9 stages of scripts/verify-all.sh and all 42 checks of scripts/check-dagu.py (updated for explicit device:scripts/ archive paths) pass cleanly with 0 failures and 0 skipped checks.",
   "78 redundant scratch scripts and unused upstream Adreno 740 / test files were audited and removed to keep a single canonical verification path.",
   "Legacy panel diagnostic evidence (2026-12-12, bp11/bp12) proves early non-cacheable GOP text rendering survives pre-console panics.",
 ]

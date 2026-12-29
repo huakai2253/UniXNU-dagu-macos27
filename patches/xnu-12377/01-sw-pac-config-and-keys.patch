@@ -20,7 +20,7 @@ diff --git a/pexpert/pexpert/arm64/BCM2837.h b/pexpert/pexpert/arm64/BCM2837.h
  #define __ARM_PAN_AVAILABLE__      1
  #endif
  
-+#if defined(XNU_SW_PAC) && XNU_SW_PAC
++#if defined(__arm64e__)
 +#define HAS_SW_PAC                 1
 +#endif
 +

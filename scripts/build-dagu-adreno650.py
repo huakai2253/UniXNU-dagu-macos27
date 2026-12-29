@@ -9,7 +9,11 @@ pipa-gpu=<mode>) drives these objects. No firmware is embedded here: the GMU, SQ
 (build-gop-legacy-display.py)."""
 import json, os, re, shutil, subprocess, sys
 from pathlib import Path
-ROOT = Path(os.environ['UNIXNU_ROOT']).expanduser().resolve() if os.environ.get('UNIXNU_ROOT') else Path(__file__).resolve().parents[1]
+ROOT = (
+    Path(os.environ['UNIXNU_ROOT']).expanduser().resolve()
+    if os.environ.get('UNIXNU_ROOT')
+    else (Path.cwd().resolve() if (Path.cwd() / 'unixnu').is_file() else Path(__file__).resolve().parents[1])
+)
 DEVICE = Path(os.environ['UNIXNU_DEVICE']).expanduser().resolve() if os.environ.get('UNIXNU_DEVICE') else Path(__file__).resolve().parents[1]
 c_recipe = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bsd_init.o.json').read_text().strip().rstrip(','))
 cxx_recipe = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json').read_text().strip().rstrip(','))
@@ -61,7 +65,8 @@ for source in sources:
                 '-I', str(driver), '-Wall', '-Wextra', '-Werror',
                 '-Wno-unused-parameter', '-Wno-incompatible-sysroot', '-Wno-c99-designator',
                 '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion',
-                '-Wno-unnecessary-virtual-specifier']
+                '-Wno-unnecessary-virtual-specifier',
+                '-Wno-missing-designated-field-initializers', '-Wno-unknown-warning-option']
     result = subprocess.run(command, cwd=recipe['directory'], capture_output=True, text=True)
     if result.returncode:
         sys.exit(str(source) + ':\n' + result.stderr[-2500:])
