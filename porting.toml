@@ -32,7 +32,7 @@ procedure = [
 ]
 findings = [
   "scripts/check-dagu.py (42 checks) and scripts/verify-all.sh (9 stages) pass cleanly on WSL2 Ubuntu 24.04 with 0 failures and 0 skipped checks.",
-  "board.toml [kernel] archives use explicit device:scripts/ paths, [payload] size_mib = 256 matches upstream macOS 27.3 payload headroom, [payload.runtime] specifies build-boot-runtime.py + native GPU backend + trust_components, and dagu_macos_defconfig includes CONFIG_XNU_OWNER_DATA_VOLUME_UUID for upstream UniXNU macos-26 CI.",
+  "board.toml [kernel] archives use explicit device:scripts/ paths, [payload] size_mib = 256 matches upstream macOS 27.3 payload headroom, [payload.runtime] specifies build-boot-runtime.py + native GPU backend + trust_components, and dagu_macos_defconfig sets CONFIG_XNU_CRYPTO_BOOTSTRAP=\"source\" (retaining the 32-byte __fips_hmacs section for XnuPrelink) + CONFIG_XNU_OWNER_DATA_VOLUME_UUID for upstream UniXNU macos-26 CI.",
   "package.yml uses macos-26 (Apple Silicon) with HOMEBREW_NO_AUTO_UPDATE=1, explicit Xcode 26 selection, Bash 3.2 safe array expansion, YAML-validated single-line Stage 0 bootshim + codesign-verified dagu userland addon passed via --gpu-addon, Stage 1 ./unixnu build runtime kernel --init-data, Stage 2 Tier 1 SW-PAC rewriter, and Stage 3 ./unixnu build payload.",
   "01-sw-pac-config-and-keys.patch defines HAS_SW_PAC under __arm64e__ in BCM2837.h for C and asm, and 10-kernel-stack-shift.patch exports unixnu_kernel_stack_shift with 4 KiB guard-page stack alignment for XnuPrelink 26C5035r reviewed_sites.",
   "Legacy iPadOS 17.7.11 unixnu.lock pin (FFT-infra/UniXNU-sm8250-common@166235ec) is preserved while macOS 27.3 adds local socs/sm8250/ patches for xnu-12377 and 3-tier Software PAC.",
