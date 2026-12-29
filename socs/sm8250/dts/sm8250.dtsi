@@ -132,9 +132,11 @@
 			reg = <0x0 0x01c00000 0x0 0x3000>;
 		};
 
+		// QCA6390 Bluetooth 5.2 (QUPv3 SE5 4-wire UART @ 0x00994000).
+		// Mapped directly by DaguWirelessService.cpp (IOMemoryDescriptor::withPhysicalAddress);
+		// omit unixnu,adt-name because XNU's arm-io window requires a non-zero 16 MiB-aligned base (>= 0x01000000).
 		bluetooth@994000 {
 			compatible = "qca,qca6390";
-			unixnu,adt-name = "bluetooth";
 			reg = <0x0 0x00994000 0x0 0x4000>;
 		};
 	};
