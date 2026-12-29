@@ -208,19 +208,7 @@ jobs:
             # addon via --gpu-addon lets build-boot-runtime.py skip Adreno740-only NativeMetal
             # while still staging all macOS 27 helpers (absent-service, power-bridge, .skipbuddy,
             # desktop jobs) and sealing every CDHash into owner-trust.bundle.
-            python3 - <<'PY'
-import importlib.util, tempfile
-from pathlib import Path
-spec = importlib.util.spec_from_file_location("bbr", Path("scripts/build-boot-runtime.py"))
-mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mod)
-out = Path("../device/out")
-out.mkdir(parents=True, exist_ok=True)
-with tempfile.TemporaryDirectory() as td:
-    addon = mod.build_boot_shims(Path(td), pagesize=4096)
-    (out / "dagu-bootshim-base.ngpuadd2").write_bytes(addon.read_bytes())
-print("PASS: built bootshim/apfs_boot_util base NGPUADD2")
-PY
+            python3 -c 'import importlib.util, tempfile; from pathlib import Path; spec = importlib.util.spec_from_file_location("bbr", Path("scripts/build-boot-runtime.py")); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); out = Path("../device/out"); out.mkdir(parents=True, exist_ok=True); td = tempfile.TemporaryDirectory(); addon = mod.build_boot_shims(Path(td.name), pagesize=4096); (out / "dagu-bootshim-base.ngpuadd2").write_bytes(addon.read_bytes()); td.cleanup(); print("PASS: built bootshim/apfs_boot_util base NGPUADD2")'
             userland_args=(
               --mode macos-arm64e
               --overlay-dir ../device/out/dagu-rootfs-overlay
