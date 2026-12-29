@@ -9,3 +9,4 @@
 06-smp-clean-cpu-ttep.patch
 08-decmpfs-swpac-verify-clean.patch
 09-swpac-skip-vmtc-revalidate.patch
+10-kernel-stack-shift.patch

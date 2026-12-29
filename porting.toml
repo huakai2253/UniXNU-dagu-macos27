@@ -34,7 +34,7 @@ findings = [
   "scripts/check-dagu.py (42 checks) and scripts/verify-all.sh (9 stages) pass cleanly on WSL2 Ubuntu 24.04 with 0 failures and 0 skipped checks.",
   "board.toml [kernel] archives use explicit device:scripts/ paths, [payload] size_mib = 256 matches upstream macOS 27.3 payload headroom, [payload.runtime] specifies build-boot-runtime.py + native GPU backend + trust_components, and dagu_macos_defconfig includes CONFIG_XNU_OWNER_DATA_VOLUME_UUID for upstream UniXNU macos-26 CI.",
   "package.yml uses macos-26 (Apple Silicon) with HOMEBREW_NO_AUTO_UPDATE=1, explicit Xcode 26 selection, Bash 3.2 safe array expansion, YAML-validated single-line Stage 0 bootshim + codesign-verified dagu userland addon passed via --gpu-addon, Stage 1 ./unixnu build runtime kernel --init-data, Stage 2 Tier 1 SW-PAC rewriter, and Stage 3 ./unixnu build payload.",
-  "01-sw-pac-config-and-keys.patch defines HAS_SW_PAC under __arm64e__ in BCM2837.h so both C and assembly translation units suppress hardware PAC MSRs cleanly.",
+  "01-sw-pac-config-and-keys.patch defines HAS_SW_PAC under __arm64e__ in BCM2837.h for C and asm, and 10-kernel-stack-shift.patch exports unixnu_kernel_stack_shift with 4 KiB guard-page stack alignment for XnuPrelink 26C5035r reviewed_sites.",
   "Legacy iPadOS 17.7.11 unixnu.lock pin (FFT-infra/UniXNU-sm8250-common@166235ec) is preserved while macOS 27.3 adds local socs/sm8250/ patches for xnu-12377 and 3-tier Software PAC.",
   "Unknown measured values (userdata last_lba, non-8 GB RAM SKUs, per-device firmware SHA-256s) remain explicit TODOs rather than invented numbers.",
 ]
@@ -464,7 +464,7 @@ procedure = [
   "Run full XNU kernel/IPSW prelink and arm64e Mach-O codesigning on a macOS host with Xcode.",
 ]
 findings = [
-  "All 12/12 kernel archives (including all 16 Adreno650 units and all 9 Dagu*.cpp board drivers) compiled cleanly on macos-26 (run 52511712291); added the remaining 9 optional ArmCpu/AdrenoPublish weak stubs and raised payload size_mib to 256 MiB for final XNU link, prelink, and payload packing.",
+  "Full arm64e XNU 12377.121.6 kernel linked cleanly on macos-26 (run 52515040693: 3430 functions + 287 data paired with 0 conflicts in XnuPrelink); added 10-kernel-stack-shift.patch exporting _unixnu_kernel_stack_shift to satisfy XnuPrelink 26C5035r reviewed_sites.",
   "dagu-boot-healthy.c guards _POSIX_C_SOURCE to non-Apple builds so Darwin mkdtemp() and IOKit BSD headers compile cleanly under Xcode 26 SDK.",
   "dagu-updater.py self-test verifies A/B trial -> 2x boot failure auto-rollback -> rev 3 healthy commit -> payload SHA-256 tamper rejection.",
   "Legacy iPadOS 17.7.11 macOS-runner build evidence (bp11, run 48920892026) remains documented for historical reference.",
