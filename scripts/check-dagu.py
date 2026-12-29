@@ -442,6 +442,31 @@ class DiagnosticsRunner:
         os_match = board["board"]["os_profile"] == porting["device"]["os_profile"]
         self.record(sub, "board.toml <-> porting.toml OS profile", os_match, porting["device"]["os_profile"])
 
+        # Verify device-local macOS 27.3.1 (26C91) OS profile <-> pins/apple-26C91.lock.toml <-> board.toml parity
+        os_prof_name = board["board"]["os_profile"]
+        dev_prof_path = ROOT / "os-profiles" / os_prof_name / "profile.toml"
+        lock_path = ROOT / "pins" / "apple-26C91.lock.toml"
+        if dev_prof_path.is_file() and lock_path.is_file():
+            prof = self.load_toml(str(dev_prof_path.relative_to(ROOT)))
+            lock = self.load_toml("pins/apple-26C91.lock.toml")
+            ver = lock.get("verified", {}).get("26C91", {})
+            parity_ok = (
+                prof["os"]["name"] == os_prof_name
+                and prof["ipsw"]["build"] == board["payload"]["runtime"]["build"] == "26C91"
+                and prof["kernel"]["prelink"]["kernelcache_sha256"] == ver.get("kernelcache_decompressed_sha256")
+                and prof["kernel"]["prelink"]["early_security_init"].endswith("=" + ver.get("amfi_register_mac_policy_va", ""))
+                and prof["root"]["os_volume_uuid"] == ver.get("os_volume_uuid") == board["payload"]["adt"]["root_match_volume_uuid"]
+                and prof["root"]["systemos_volume_uuid"] == ver.get("systemos_volume_uuid")
+                and prof["root"]["app_volume_uuid"] == ver.get("app_volume_uuid")
+            )
+            self.record(sub, "26C91 profile <-> lock <-> board.toml parity", parity_ok, f"build=26C91, os_uuid={prof['root']['os_volume_uuid']}")
+
+        fetcher = ROOT / "scripts/fetch-macos-ipsw-members.py"
+        if fetcher.is_file():
+            rf = subprocess.run([sys.executable, str(fetcher), "--self-test"], cwd=ROOT, capture_output=True, text=True)
+            last_f = (rf.stdout + rf.stderr).strip().splitlines()[-1] if (rf.stdout + rf.stderr).strip() else f"rc={rf.returncode}"
+            self.record(sub, "26C91 IPSW member fetcher self-test", rf.returncode == 0, last_f)
+
         included = set(board["components"]["include"])
         covered: set[str] = set()
         for area in porting.get("area", []):
@@ -529,7 +554,7 @@ def main() -> int:
     skipped = sum(1 for r in runner.results if r.status == "SKIP")
 
     print("=" * 78)
-    print("Xiaomi Pad 5 Pro 12.4 (dagu / SM8250-AC) macOS 27.3 Functional Diagnostics")
+    print("Xiaomi Pad 5 Pro 12.4 (dagu / SM8250-AC) macOS 27.3.1 Functional Diagnostics")
     print("=" * 78)
     for sub in selected:
         sub_res = [r for r in runner.results if r.subsystem == sub]
@@ -549,11 +574,12 @@ def main() -> int:
         if not out_p.is_absolute():
             out_p = ROOT / out_p
         out_p.parent.mkdir(parents=True, exist_ok=True)
+        board_meta = runner.load_toml("board.toml")
         payload = {
             "device": "dagu",
             "model": "Xiaomi Pad 5 Pro 12.4 (22081281AC)",
             "soc": "SM8250-AC",
-            "os_profile": "macos-27.3-26C5035r",
+            "os_profile": board_meta["board"]["os_profile"],
             "elapsed_ms": elapsed_ms,
             "summary": {"passed": passed, "failed": failed, "skipped": skipped},
             "results": [asdict(r) for r in runner.results],

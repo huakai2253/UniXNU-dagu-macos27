@@ -2,13 +2,13 @@
 
 English follows the Chinese section.
 
-这是小米平板 5 Pro 12.4（代号 **dagu**，中国区 Wi-Fi 机型 **22081281AC**，高通骁龙 870 / `SM8250-AC`）的本地 **macOS 27.3 移植仓库**（默认目标 `macos-27.3-26C5035r` / `Mac17,11`，通过 ARMv8.2-A 三层软件 PAC 兼容层运行 `xnu-12377.121.6`；保留 `--os 17` 传统 iPadOS 17.7.11 覆盖项）。
+这是小米平板 5 Pro 12.4（代号 **dagu**，中国区 Wi-Fi 机型 **22081281AC**，高通骁龙 870 / `SM8250-AC`）的本地 **macOS 27.3.1 移植仓库**（默认目标 `macos-27.3.1-26C91` / `Mac17,11`，通过设备本地 `os-profiles/macos-27.3.1-26C91/` 与 ARMv8.2-A 三层软件 PAC 兼容层运行 `xnu-12377.121.6`；保留 `--os 17` 传统 iPadOS 17.7.11 覆盖项）。
 
 > **安全边界与当前阶段**
 > - 本仓库在 **Windows + WSL2 (Ubuntu 24.04)** 完成离线代码实现、ASan/UBSan 仿真测试、AArch64 内核目标文件静态审计与 Mu-Silicium UEFI 实机镜像编译（`out/uefi/Mu-dagu-DEBUG.img`，内置图形化 `DaguBootMenuApp.efi`）。
 > - **尚未在真机执行 macOS 27.3**：待官方正常解锁 Bootloader 后，须先使用 `scripts/dagu-device-toolkit.py` 通过 `fastboot boot` 临时引导探测 `userdata last_lba` 并提取本机专有固件，**严禁在未解锁或未实测分区表前刷写任何分区**。
 
-This is the local **macOS 27.3 porting repository** for the Xiaomi Pad 5 Pro 12.4 (codename **dagu**, China-region Wi-Fi model **22081281AC**, SM8250-AC / Snapdragon 870). Primary target is `macos-27.3-26C5035r` (`Mac17,11`, `xnu-12377.121.6`) via a 3-tier Software PAC layer for ARMv8.2-A (adapted from `7HE-W0R1D/UniXNU-pipa-macos27`); legacy `ipados-17.7.11-21H461` remains available under `[os_overrides]`.
+This is the local **macOS 27.3.1 porting repository** for the Xiaomi Pad 5 Pro 12.4 (codename **dagu**, China-region Wi-Fi model **22081281AC**, SM8250-AC / Snapdragon 870). Primary target is `macos-27.3.1-26C91` (`Mac17,11`, `xnu-12377.121.6`) via a device-local OS profile and a 3-tier Software PAC layer for ARMv8.2-A (adapted from `7HE-W0R1D/UniXNU-pipa-macos27`); legacy `ipados-17.7.11-21H461` remains available under `[os_overrides]`.
 
 ---
 
@@ -25,7 +25,7 @@ This is the local **macOS 27.3 porting repository** for the Xiaomi Pad 5 Pro 12.
 | 音频 / Audio | 4× Cirrus CS35L41 功放（SE3 `0x41/0x43` + SE1 `0x40/0x41`）+ LPASS Tertiary TDM 48 kHz |
 | 无线 / Wireless | QCA6390 Wi-Fi 6 (PCIe0) + Bluetooth 5.2 (SE5 UART, 已提取验证 `htbtfw20.tlv` + `htnv20.bin`)；无蜂窝模块 (`not-applicable`) |
 | 供电与接口 / Power & USB | 10,000 mAh 双电芯（双 TI BQ27Z561 电量计）+ 67 W PD；USB-C 3.2 Gen1 (DWC3 xHCI + Parade PS5169 DP Alt-Mode) |
-| 目标系统 / Target OS | **macOS 27.3** (`macos-27.3-26C5035r`, `Mac17,11`, `xnu-12377.121.6`, 4 KiB 页表 + 3-tier SW-PAC) |
+| 目标系统 / Target OS | **macOS 27.3.1** (`macos-27.3.1-26C91`, `Mac17,11`, `xnu-12377.121.6`, 4 KiB 页表 + 3-tier SW-PAC) |
 
 ---
 
@@ -56,6 +56,10 @@ python3 scripts/check-dagu.py --verbose
 
 # 3. 本地编译 Mu-Silicium UEFI 与图形引导菜单（输出 out/uefi/Mu-dagu-DEBUG.img）
 ./scripts/build-uefi-wsl.sh --build --uefi ./uefi-dagu --target DEBUG
+
+# 4. 按需拉取 macOS 27.3.1 (26C91) IPSW 必需成员（无需下载完整 25.7 GiB 包；支持多线程断点续传与离线 AEA 解密）
+python3 scripts/fetch-macos-ipsw-members.py list
+python3 scripts/fetch-macos-ipsw-members.py fetch --small   # 仅拉取构建所需成员 (~33 MiB)
 ```
 
 > **macOS 宿主步骤**：XNU 内核链接、IPSW 预链接与 `arm64e` Mach-O 签名（`build-dagu-userland.py --mode macos-arm64e`）须在 macOS 宿主（Xcode 工具链）下运行。

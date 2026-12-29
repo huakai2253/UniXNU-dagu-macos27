@@ -1,6 +1,6 @@
 # Official Format 2 board description for dagu (Xiaomi Pad 5 Pro 12.4, China-region Wi-Fi).
 #
-# Primary target: macOS 27.3 (26C5035r / Mac17,11, xnu-12377.121.6, arm64e + 3-tier SW-PAC).
+# Primary target: macOS 27.3.1 (26C91 / Mac17,11, xnu-12377.121.6, arm64e + 3-tier SW-PAC).
 # Legacy baseline: iPadOS 17.7.11 (21H461, arm64) retained under [os_overrides."ipados-17.7.11-21H461"].
 #
 # SOFTWARE PAC ARCHITECTURE FOR ARMv8.2-A SM8250-AC (adapted from 7HE-W0R1D/UniXNU-pipa-macos27):
@@ -19,8 +19,8 @@ schema_version = 2
 name = "dagu"
 soc = "SM8250-AC"
 soc_source = "sm8250"
-os_profile = "macos-27.3-26C5035r"
-description = "Xiaomi Pad 5 Pro 12.4 (dagu), China-region Wi-Fi model 22081281AC, SM8250-AC, macOS 27.3 (SW-PAC) target"
+os_profile = "macos-27.3.1-26C91"
+description = "Xiaomi Pad 5 Pro 12.4 (dagu), China-region Wi-Fi model 22081281AC, SM8250-AC, macOS 27.3.1 (26C91, SW-PAC) target"
 kit = "dagu"
 
 [components]
@@ -131,7 +131,7 @@ BUILDID_STRING = "dagu-macos27"
 volume = "DAGU"
 size_mib = 256
 loader = "firmware"
-title = "Xiaomi Pad 5 Pro 12.4 (dagu): macOS 27.3"
+title = "Xiaomi Pad 5 Pro 12.4 (dagu): macOS 27.3.1"
 timeout = 3
 tools = true
 panic_screen = false
@@ -226,19 +226,19 @@ confirm_titles = ["Initialize Data and boot"]
 confirm_args = ["data-reset=1"]
 
 [payload.adt]
-# T6050 chip ID for Mac17,11 (from UniXNU profiles/os/macos-27.3-26C5035r/profile.toml).
+# T6050 chip ID for Mac17,11 (from os-profiles/macos-27.3.1-26C91/profile.toml).
 chip_id = "6050"
 unique_chip_id = "required"
 macos_identity = true
 loader_inputs = true
 owned_memory_size = "0x140000000"
 owned_memory_excluded_ranges = 64
-root_match_volume_uuid = "84581E99-85BE-4957-AC53-2947E887B3E4"
+root_match_volume_uuid = "F0E48403-5DA1-4FCB-9A47-9ECA8B7D9D5A"
 
 [payload.runtime]
 tool = "scripts/build-boot-runtime.py"
 target = "macos27"
-build = "26C5035r"
+build = "26C91"
 gpu_backend = "native"
 trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
 data_seed_tool = "scripts/make-macos-data-seed.py"

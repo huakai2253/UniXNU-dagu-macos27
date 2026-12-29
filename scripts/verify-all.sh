@@ -35,8 +35,9 @@ UNITS=(
 TMPWORK="$(mktemp -d)"
 trap 'rm -rf "$TMPWORK"' EXIT
 
-echo "=== [1/9] Device toolkit self-test & safe-boot dry-run ==="
+echo "=== [1/9] Device toolkit & 26C91 IPSW member fetcher self-test ==="
 python3 "$ROOT/scripts/dagu-device-toolkit.py" self-test
+python3 "$ROOT/scripts/fetch-macos-ipsw-members.py" --self-test
 if [[ -f "$ROOT/out/uefi/Mu-dagu-DEBUG.img" ]]; then
   python3 "$ROOT/scripts/dagu-device-toolkit.py" safe-boot --dry-run
 fi

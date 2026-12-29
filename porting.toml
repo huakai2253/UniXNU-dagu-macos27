@@ -3,23 +3,23 @@ schema_version = 1
 [device]
 name = "dagu"
 soc = "SM8250-AC"
-os_profile = "macos-27.3-26C5035r"
-summary = "Local macOS 27.3 bring-up repository for the Xiaomi Pad 5 Pro 12.4 (dagu, China-region Wi-Fi, 22081281AC) targeting macos-27.3-26C5035r (Mac17,11, xnu-12377.121.6) on SM8250-AC via a 3-tier Software PAC layer, local Mu-Silicium UEFI (uefi-dagu with graphical DaguBootMenuApp), full Adreno 650 Metal pipeline (192 MiB 8 GB SKU WC pool, SM8250 LLCC v2, UBWC 4.0, 8 clients), 9 C++17 XNU board drivers, 3 macOS LaunchDaemons, offline A/B updater, and touch Recovery UI with OEM partition firewall. Legacy iPadOS 17.7.11 bring-up evidence (booting through fastboot boot to arm_vm_init) is preserved under os_overrides; macOS 27.3 on-device execution awaits official bootloader unlock and no partition has been flashed."
+os_profile = "macos-27.3.1-26C91"
+summary = "Local macOS 27.3.1 (26C91) bring-up repository for the Xiaomi Pad 5 Pro 12.4 (dagu, China-region Wi-Fi, 22081281AC) targeting macos-27.3.1-26C91 (Mac17,11, xnu-12377.121.6) via a device-local OS profile, 3-tier Software PAC layer, HTTP Range IPSW member fetcher, local Mu-Silicium UEFI (uefi-dagu with graphical DaguBootMenuApp), full Adreno 650 Metal pipeline (192 MiB 8 GB SKU WC pool, SM8250 LLCC v2, UBWC 4.0, 8 clients), 9 C++17 XNU board drivers, 3 macOS LaunchDaemons, offline A/B updater, and touch Recovery UI with OEM partition firewall. Legacy iPadOS 17.7.11 bring-up evidence (booting through fastboot boot to arm_vm_init) is preserved under os_overrides; macOS 27.3.1 on-device execution awaits official bootloader unlock and no partition has been flashed."
 
 [[area]]
 id = "configuration"
 status = "host-verified"
 components = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "RamBlock", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot"]
-paths = ["board.toml", "feeds.toml", "configs/**", "socs/**", "patches/**", "porting.toml", ".github/**", ".gitignore", "local.toml.example"]
+paths = ["board.toml", "feeds.toml", "configs/**", "socs/**", "os-profiles/**", "pins/**", "patches/**", "porting.toml", "NOTICE", ".github/**", ".gitignore", "local.toml.example"]
 inputs = [
   "Board identity: Xiaomi Pad 5 Pro 12.4, China-region Wi-Fi, codename dagu, model 22081281AC.",
   "SoC: Qualcomm SM8250-AC (Snapdragon 870, ARMv8.2-A without hardware FEAT_PAuth), Adreno 650, octa-core Kryo 585.",
-  "Primary OS profile: macos-27.3-26C5035r (Mac17,11, xnu-12377.121.6, arm64e with 3-tier Software PAC + 4 KiB CPU page tables). Legacy ipados-17.7.11-21H461 remains available via --os 17.",
+  "Primary OS profile: device-local os-profiles/macos-27.3.1-26C91/ (Mac17,11, xnu-12377.121.6, arm64e with 3-tier Software PAC + 4 KiB CPU page tables; all 26C91 digests, APFS volume UUIDs, and AMFI early_security_init VA independently verified from Apple CDN). Legacy ipados-17.7.11-21H461 remains available via --os 17.",
   "Local SM8250 SoC profile in socs/sm8250/ (provides both xnu-12377 and xnu-10063 SMP patches, adapted from 7HE-W0R1D/UniXNU-pipa-macos27).",
-  "Reference ports: 7HE-W0R1D/UniXNU-pipa-macos27 (SM8250-AC macOS 27.3 + 3-tier SW-PAC), UniXNU/UniXNU-sheng (official macOS 27.3 reference), yzddmr6/onepluspad-2pro-macos (macOS 27 ADT keys, daemon pruning, boot guard/recovery patterns).",
+  "Reference ports: 7HE-W0R1D/UniXNU-pipa-macos27 (SM8250-AC macOS 27 + 3-tier SW-PAC), UniXNU/UniXNU-sheng (official macOS 27 reference), yzddmr6/onepluspad-2pro-macos (26C91 IPSW member pin methodology, 4K/8GB/Darwin-26 XNU fixes, ADT keys, daemon pruning, boot guard/recovery patterns).",
 ]
 configuration = [
-  "board.toml schema_version = 2, board.name = dagu, board.soc = SM8250-AC, board.soc_source = sm8250, board.os_profile = macos-27.3-26C5035r, board.kit = dagu.",
+  "board.toml schema_version = 2, board.name = dagu, board.soc = SM8250-AC, board.soc_source = sm8250, board.os_profile = macos-27.3.1-26C91, board.kit = dagu.",
   "feeds.toml points sm8250 to local socs/sm8250/ for xnu-12377 + xnu-10063 support.",
   "kernel.defconfig = dagu_macos_defconfig (CONFIG_XNU_SW_PAC=y, CONFIG_XNU_ARM64_16K_PAGES=n, CONFIG_XNU_NATIVE_CS_HASH_CACHE=y, CONFIG_XNU_NATIVE_ADRENO=y); device_tree.source = device:dts/dagu.dts; include_dirs = [soc:dts].",
   "config_fragments = [arch:configs/common.config, soc:configs/sm8250.config, os:configs/macos.config].",
@@ -31,6 +31,8 @@ procedure = [
   "Validate all cross-file invariants, DTS compilation, Kconfig flags, SW-PAC rewriter tests, and porting record via bash scripts/verify-all.sh.",
 ]
 findings = [
+  "Upgraded primary target to macOS 27.3.1 (26C91) via native UniXNU device-local os-profiles/macos-27.3.1-26C91/ and pins/apple-26C91.lock.toml: verified decompressed kernelcache SHA-256 (0c825660...), _amfi_register_mac_policy VA (0xfffffe00098497a8), and APFS volume UUIDs (OS F0E48403-..., SystemOS 5D539B86-..., AppOS 8954AB8F-...). Added scripts/fetch-macos-ipsw-members.py for on-demand HTTP Range member download + AEA Profile 1 decryption.",
+  "Ported 5 chip-independent XNU 12377 patches (11..15: 4K COMPRESSOR_FREE_RESERVED_LIMIT=512 parity, Inner Shareable normal memory/table walks, PERSONA_OP_PIDINFO_AUDIT_TOKEN, Darwin 26 FD_CLOFORK/F_DUPFD_CLOFORK/fchflagsat/fsctlat semantics, and DEBUG-only vm.footprint_suspend sysctl).",
   "Full 4-stage macOS 27.3 cloud build passed GREEN on macos-26 (run 52543403098: 784,831 SW-PAC instructions rewritten with 0 fallbacks, 256 MiB payload.img + 8 artifacts uploaded).",
   "Full 190-file audit hardened board.toml ([payload.release] adds dagu-hw-live=1, iPadOS 17 override removes Mac17,11 ADT keys and macOS 27 payload.release, [firmware].submodules lists all 5 Mu-Silicium submodules), removed unconsumed CONFIG_XNU_DAGU_* flags in dagu_macos_defconfig, removed stale sm8250 git pin from unixnu.lock, fixed package.yml absolute UNIXNU_DTB, and fixed legacy dagu-bootpt-fb.patch VBAR slot-11 overflow + L1-entry-2 L2 lookup.",
   "02-sw-pac-canonical-pointers.patch preserves B-key bits (key & 3) in vm_shared_region_slide_part_v5, and 03-sw-pac-sleh-synchronous.patch enables interrupts around EL0 copyin() in sleh_synchronous().",
@@ -447,9 +449,9 @@ evidence = [
 id = "packaging"
 status = "host-verified"
 components = []
-paths = ["scripts/package.sh", "scripts/build-dagu-drivers.py", "scripts/dagu-drivers/DaguBoardDrivers.cpp", "scripts/build-dagu-userland.py", "scripts/dagu-userland/**", "scripts/make-macos-data-seed-linux.py", "scripts/build-macos27-metal-addon.py", "scripts/dagu-updater/**", "scripts/dagu-recovery/**", "patches/**", "board.toml"]
+paths = ["scripts/package.sh", "scripts/fetch-macos-ipsw-members.py", "scripts/build-dagu-drivers.py", "scripts/dagu-drivers/DaguBoardDrivers.cpp", "scripts/build-dagu-userland.py", "scripts/dagu-userland/**", "scripts/make-macos-data-seed-linux.py", "scripts/build-macos27-metal-addon.py", "scripts/dagu-updater/**", "scripts/dagu-recovery/**", "patches/**", "os-profiles/**", "pins/**", "board.toml"]
 inputs = [
-  "Primary OS profile macos-27.3-26C5035r (Mac17,11, xnu-12377.121.6) + legacy ipados-17.7.11-21H461 under [os_overrides].",
+  "Primary OS profile macos-27.3.1-26C91 (Mac17,11, xnu-12377.121.6) + legacy ipados-17.7.11-21H461 under [os_overrides].",
   "Local userland overlay staging (out/dagu-rootfs-overlay/) and APFS Metal/userland addon (out/dagu-userland.ngpuadd2).",
   "Local offline A/B updater (scripts/dagu-updater/dagu-updater.py) and touch Recovery UI (scripts/dagu-recovery/).",
 ]

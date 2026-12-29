@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: snwct <108687061+snwct@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 12:10:00 +0800
+Subject: [PATCH] vm: scale COMPRESSOR_FREE_RESERVED_LIMIT to 16 KiB parity on
+ 4 KiB arm64
+
+Origin: yzddmr6/onepluspad-2pro-macos (APSL-2.0)
+  kernel/patches/xnu-12377.121.6/local/vm-scale-compressor-free-reserved-limit-4k-parity.patch
+
+On 4 KiB arm64 macOS (PAGE_SHIFT == 12), 128 pages is only 512 KiB instead of
+16 KiB Apple Silicon's 2 MiB reserve. Scaling COMPRESSOR_FREE_RESERVED_LIMIT to
+512 pages on 4 KiB arm64 restores 2 MiB compressor wakeup / swapout headroom
+alongside upstream's 4x vm_page_free_reserve() scaling.
+
+diff --git a/osfmk/vm/vm_compressor_xnu.h b/osfmk/vm/vm_compressor_xnu.h
+index ff15f45..39828da 100644
+--- a/osfmk/vm/vm_compressor_xnu.h
++++ b/osfmk/vm/vm_compressor_xnu.h
+@@ -442,6 +442,9 @@ extern void vm_compressor_kdp_teardown(void);
+ 
+ #if !XNU_TARGET_OS_OSX
+ #define COMPRESSOR_FREE_RESERVED_LIMIT          28
++#elif defined(__arm64__)
++/* Scale 16 KiB Apple Silicon's 128-page (2 MiB) reserve 4x on 4 KiB arm64. */
++#define COMPRESSOR_FREE_RESERVED_LIMIT          ((PAGE_SHIFT == 12) ? 512 : 128)
+ #else /* !XNU_TARGET_OS_OSX */
+ #define COMPRESSOR_FREE_RESERVED_LIMIT          128
+ #endif /* !XNU_TARGET_OS_OSX */

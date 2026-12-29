@@ -1,7 +1,7 @@
 name: package
 
 # UniXNU packaging workflow for dagu (Xiaomi Pad 5 Pro 12.4, SM8250-AC).
-# Default target: macOS 27.3 (26C5035r / Mac17,11) with 3-tier Software PAC on macos-26.
+# Default target: macOS 27.3.1 (26C91 / Mac17,11) with 3-tier Software PAC on macos-26.
 #
 # Quickest cloud setup (no separate uefi_repo needed):
 #   1. Set repository secret UNIXNU_UNIQUE_CHIP_ID (any 8 hex digits, e.g. A1B2C3D4).
@@ -20,8 +20,8 @@ on:
       os:
         description: "OS profile of the images"
         type: choice
-        options: ["macos-27", "17"]
-        default: "macos-27"
+        options: ["macos-27.3.1-26C91", "macos-27.3-26C5035r", "17"]
+        default: "macos-27.3.1-26C91"
       runner:
         description: "GitHub macOS Apple Silicon runner (macos-26 recommended; macos-15 fallback)"
         type: choice
@@ -64,7 +64,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: package-${{ github.ref }}-${{ inputs.os || 'macos-27' }}
+  group: package-${{ github.ref }}-${{ inputs.os || 'macos-27.3.1-26C91' }}
   cancel-in-progress: true
 
 jobs:
@@ -177,7 +177,7 @@ jobs:
           UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
           UNIXNU_DTB: ${{ github.workspace }}/device/bootimg/dagu.dtb
           GITHUB_TOKEN: ${{ github.token }}
-          OS_TARGET: ${{ inputs.os || 'macos-27' }}
+          OS_TARGET: ${{ inputs.os || 'macos-27.3.1-26C91' }}
           BUILD_UEFI: ${{ inputs.build_uefi == true }}
           HAS_VENDOR: ${{ inputs.has_vendor_binaries == true }}
           HAS_DB_OVERRIDE: ${{ inputs.darwinboot_repo != '' }}
@@ -197,11 +197,11 @@ jobs:
             export UNIXNU_FIRMWARE_DEFINES="HAS_VENDOR_BINARIES=0"
           fi
 
-          if [ "$OS_TARGET" = "macos-27" ]; then
+          if [[ "$OS_TARGET" == macos-27* ]]; then
             cd ../UniXNU
-            ./unixnu defconfig dagu_macos_defconfig -D ../device --os macos-27 ${extra_args[@]+"${extra_args[@]}"}
-            ./unixnu fetch -D ../device --os macos-27 ${extra_args[@]+"${extra_args[@]}"}
-            ./unixnu ipsw fetch -D ../device --os macos-27 ${extra_args[@]+"${extra_args[@]}"}
+            ./unixnu defconfig dagu_macos_defconfig -D ../device --os "$OS_TARGET" ${extra_args[@]+"${extra_args[@]}"}
+            ./unixnu fetch -D ../device --os "$OS_TARGET" ${extra_args[@]+"${extra_args[@]}"}
+            ./unixnu ipsw fetch -D ../device --os "$OS_TARGET" ${extra_args[@]+"${extra_args[@]}"}
 
             # Stage 0: Build macOS 27 APFS boot shim (apfs_boot_util) + dagu arm64e LaunchDaemons
             # & 8 GB RAM perf overlay into a codesign-verified NGPUADD2 base addon. Passing this
@@ -227,13 +227,13 @@ jobs:
             # Stage 1: Prepare macOS 27 Data seed + merged runtime addon + owner TrustCache,
             # bind CONFIG_XNU_OWNER_DATA_VOLUME_UUID, compile XNU 12377 + all 12 dagu archives,
             # and prelink kernel.macho.
-            ./unixnu build runtime kernel -D ../device --os macos-27 \
+            ./unixnu build runtime kernel -D ../device --os "$OS_TARGET" \
               --init-data \
               --gpu-addon ../device/out/dagu-userland-stage0.ngpuadd2 \
               ${extra_args[@]+"${extra_args[@]}"}
 
             # Stage 2: Tier 1 offline static ARM64e PAC/LRCPC/PSTATE rewriter on kernel.macho
-            KERNEL_MACHO="$(find out/dagu/macos-27.3-26C5035r -name kernel.macho -print -quit)"
+            KERNEL_MACHO="$(find "out/dagu/${OS_TARGET}" -name kernel.macho -print -quit)"
             if [ -z "$KERNEL_MACHO" ]; then
               echo "FAIL: kernel.macho not found after kernel build" >&2
               exit 1
@@ -246,8 +246,8 @@ jobs:
               mv "${KERNEL_MACHO}.swpac" "$KERNEL_MACHO"
             fi
 
-            # Stage 3: Pack macOS 27.3 FAT payload.img using the exact runtime outputs from Stage 1
-            RUNTIME_GEN="$(find out/dagu/macos-27.3-26C5035r -path '*/runtime/generated.json' -print -quit)"
+            # Stage 3: Pack macOS 27 FAT payload.img using the exact runtime outputs from Stage 1
+            RUNTIME_GEN="$(find "out/dagu/${OS_TARGET}" -path '*/runtime/generated.json' -print -quit)"
             if [ -z "$RUNTIME_GEN" ]; then
               echo "FAIL: runtime/generated.json not found after runtime build" >&2
               exit 1
@@ -257,7 +257,7 @@ jobs:
             FINAL_TRUST="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["trust_cache"])' "$RUNTIME_GEN")"
             cp -f "$FINAL_ADDON" ../device/out/dagu-userland.ngpuadd2
 
-            ./unixnu build payload -D ../device --os macos-27 \
+            ./unixnu build payload -D ../device --os "$OS_TARGET" \
               --unique-chip-id "$UNIXNU_UNIQUE_CHIP_ID" \
               --data-ramdisk "$DATA_SEED" \
               --gpu-addon "$FINAL_ADDON" \
@@ -265,8 +265,8 @@ jobs:
               ${extra_args[@]+"${extra_args[@]}"}
 
             if [ "$BUILD_UEFI" = "true" ]; then
-              ./unixnu build firmware -D ../device --os macos-27 --uefi ../uefi-dagu ${extra_args[@]+"${extra_args[@]}"}
-              ./unixnu bootimg -D ../device --os macos-27 --uefi ../uefi-dagu --dtb ../device/bootimg/dagu.dtb ${extra_args[@]+"${extra_args[@]}"}
+              ./unixnu build firmware -D ../device --os "$OS_TARGET" --uefi ../uefi-dagu ${extra_args[@]+"${extra_args[@]}"}
+              ./unixnu bootimg -D ../device --os "$OS_TARGET" --uefi ../uefi-dagu --dtb ../device/bootimg/dagu.dtb ${extra_args[@]+"${extra_args[@]}"}
             else
               echo "Skipping cloud UEFI/boot.img (build_uefi=false): pair payload.img with locally built out/uefi/Mu-dagu-DEBUG.img."
             fi
@@ -284,7 +284,7 @@ jobs:
       - name: images
         uses: actions/upload-artifact@v4
         with:
-          name: images-${{ inputs.os || 'macos-27' }}
+          name: images-${{ inputs.os || 'macos-27.3.1-26C91' }}
           retention-days: 1
           if-no-files-found: error
           path: |

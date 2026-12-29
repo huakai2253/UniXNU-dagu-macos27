@@ -1,0 +1,31 @@
+# Third-Party Notices and Attribution
+
+Original board configuration, scripts, drivers, and documentation in this repository
+are licensed under `BSD-2-Clause-Patent`. Kernel patches targeting Apple XNU carry
+`APSL-2.0` where applicable. No Apple binaries, IPSWs, or Xiaomi OEM firmware blobs
+are stored in or distributed by this repository.
+
+## Referenced Upstream & Community Projects
+
+- **UniXNU/UniXNU** (`BSD-2-Clause-Patent` / `APSL-2.0`):
+  Format 2 device repository framework, macOS 27 XNU patch stack, XnuPrelink,
+  DarwinBoot, and component catalog.
+  https://github.com/UniXNU/UniXNU
+
+- **7HE-W0R1D/UniXNU-pipa-macos27** (`BSD-2-Clause-Patent`):
+  SM8250-AC macOS 27 3-tier Software PAC architecture and SoC bring-up reference.
+  https://github.com/7HE-W0R1D/UniXNU-pipa-macos27
+
+- **yzddmr6/onepluspad-2pro-macos** (`BSD-2-Clause-Patent` / `APSL-2.0`):
+  macOS 27.3.1 (`26C91`) Apple CDN member-pin methodology and selected
+  chip-independent XNU 12377 patches (`patches/xnu-12377/11..15`, APSL-2.0),
+  plus ADT/daemon/boot-guard design patterns.
+  https://github.com/yzddmr6/onepluspad-2pro-macos
+
+- **sqlsec/Snapdragon-Hackintosh** (`APSL-2.0`):
+  Inner Shareable normal memory & translation table walk concept for arm64 XNU.
+  https://github.com/sqlsec/Snapdragon-Hackintosh
+
+- **FFT-infra/UniXNU-sm8250-common**, **LineageOS/android_kernel_xiaomi_sm8250**,
+  **MiCode/kernel_devicetree** (`dagu-s-oss`), **Rinko-Studio/android_device_xiaomi_dagu**:
+  Hardware documentation references for Xiaomi Pad 5 Pro 12.4 (`dagu`, SM8250-AC).
