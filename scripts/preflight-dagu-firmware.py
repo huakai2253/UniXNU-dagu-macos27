@@ -219,7 +219,8 @@ def main() -> int:
     vendor_infs = collect_vendor_refs(dxe_inc, "inf")
     vendor_raws = collect_vendor_refs(raw_inc, "raw")
     missing_vendor = [rel for rel in vendor_infs + vendor_raws if not (uefi_root / rel).is_file()]
-    auto_fetch = args.auto_fetch or os.environ.get("UNIXNU_AUTO_FETCH_XBL", "1") == "1"
+    # Opt-in auto-fetch only (never trigger surprise network downloads during offline checks)
+    auto_fetch = args.auto_fetch or os.environ.get("UNIXNU_AUTO_FETCH_XBL", "0") == "1"
     if missing_vendor and not allow_no_vendor and auto_fetch:
         import subprocess
         xbl_cache = device_root / ".cache/firmware/xbl.elf"

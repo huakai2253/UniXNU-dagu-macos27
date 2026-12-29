@@ -125,16 +125,16 @@ IOReturn NativeAdrenoVm::attach(const ArmSmmu4KIo *io,ArmSmmu4KContextConfig *co
         return kIOReturnBadArgument;
     ranges_=IONewData(ArmSmmu4KRange,capacity);if(!ranges_)return kIOReturnNoMemory;
     mappings_=IONewData(Mapping,NativeAdrenoVmMaxObjects);
-    if(!mappings_) {IODeleteData(ranges_,ArmSmmu4KRange,capacity);return kIOReturnNoMemory;}
+    if(!mappings_) {IODeleteData(ranges_,ArmSmmu4KRange,capacity);ranges_=nullptr;return kIOReturnNoMemory;}
     memset(mappings_,0,sizeof(Mapping)*NativeAdrenoVmMaxObjects);
-    if(!index_.allocate()) {IODeleteData(ranges_,ArmSmmu4KRange,capacity);IODeleteData(mappings_,Mapping,NativeAdrenoVmMaxObjects);return kIOReturnNoMemory;}
+    if(!index_.allocate()) {IODeleteData(ranges_,ArmSmmu4KRange,capacity);ranges_=nullptr;IODeleteData(mappings_,Mapping,NativeAdrenoVmMaxObjects);mappings_=nullptr;return kIOReturnNoMemory;}
     free_hint_=0;high_=0;memset(class_spans_,0,sizeof(class_spans_));
     capacity_=capacity;io_=*io;context_=context;streams_=streams;budget_=budget;
     if(lower)regions_[0]=*lower;if(upper)regions_[1]=*upper;
     for(unsigned i=0;i<2;++i)if(regions_[i].arena) {
         if(NativeAdrenoBindSmmuVisibility(regions_[i].tables,&visibility_[i])!=kIOReturnSuccess) {
-            IODeleteData(ranges_,ArmSmmu4KRange,capacity_);IODeleteData(mappings_,Mapping,NativeAdrenoVmMaxObjects);index_.release();
-            regions_[0]={};regions_[1]={};return kIOReturnBadArgument;
+            IODeleteData(ranges_,ArmSmmu4KRange,capacity_);ranges_=nullptr;IODeleteData(mappings_,Mapping,NativeAdrenoVmMaxObjects);mappings_=nullptr;index_.release();
+            regions_[0]={};regions_[1]={};capacity_=0;return kIOReturnBadArgument;
         }
     }
     attached_=true;
@@ -145,7 +145,7 @@ IOReturn NativeAdrenoVm::detach()
 {
     if(poisoned_ || objects_ || spanCount())return kIOReturnBusy;
     if(!attached_)return kIOReturnNotReady;
-    IODeleteData(ranges_,ArmSmmu4KRange,capacity_);IODeleteData(mappings_,Mapping,NativeAdrenoVmMaxObjects);index_.release();
+    IODeleteData(ranges_,ArmSmmu4KRange,capacity_);ranges_=nullptr;IODeleteData(mappings_,Mapping,NativeAdrenoVmMaxObjects);mappings_=nullptr;index_.release();
     attached_=false;regions_[0]={};regions_[1]={};context_=nullptr;streams_=nullptr;capacity_=0;
     return kIOReturnSuccess;
 }

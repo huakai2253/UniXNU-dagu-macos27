@@ -170,9 +170,21 @@ dagu_dwc3_xhci_host_init(const dagu_mmio_ops_t *mmio, dagu_usbc_state_t *st)
     }
     if (!cnr_ok) return -4;
 
-    /* Issue xHCI Host Controller Reset (HCRST) and wait for completion */
+    /* xHCI Spec §5.4.1.1: halt controller (RUN=0) and wait for USBSTS.HCH == 1 BEFORE asserting HCRST */
     uint32_t cmd = mmio->read32(mmio->ctx, op_base + XHCI_OP_USBCMD);
-    cmd &= ~XHCI_USBCMD_RUN;
+    if (cmd & XHCI_USBCMD_RUN) {
+        cmd &= ~XHCI_USBCMD_RUN;
+        mmio->write32(mmio->ctx, op_base + XHCI_OP_USBCMD, cmd);
+        int halt_ok = 0;
+        for (uint32_t i = 0; i < 200U; i++) {
+            if (mmio->read32(mmio->ctx, op_base + XHCI_OP_USBSTS) & XHCI_USBSTS_HCH) {
+                halt_ok = 1;
+                break;
+            }
+            if (mmio->delay_us) mmio->delay_us(mmio->ctx, 50U);
+        }
+        if (!halt_ok) return -6;
+    }
     mmio->write32(mmio->ctx, op_base + XHCI_OP_USBCMD, cmd | XHCI_USBCMD_HCRST);
 
     int rst_ok = 0;

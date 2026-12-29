@@ -29,8 +29,8 @@ if not record_path.is_file():
 record = json.loads(record_path.read_text().strip().rstrip(','))
 
 source = next(
-    (p for p in (ROOT / 'scripts/dagu-boot-progress/BootProgress.c', DEVICE / 'scripts/dagu-boot-progress/BootProgress.c') if p.is_file()),
-    ROOT / 'scripts/dagu-boot-progress/BootProgress.c',
+    (p for p in (DEVICE / 'scripts/dagu-boot-progress/BootProgress.c', ROOT / 'scripts/dagu-boot-progress/BootProgress.c') if p.is_file()),
+    DEVICE / 'scripts/dagu-boot-progress/BootProgress.c',
 )
 obj = OUT / 'BootProgress.o'
 
@@ -49,7 +49,7 @@ while i < len(args):
         i += 1
     elif arg == '-D' and i + 1 < len(args) and args[i + 1].startswith('XNU_BOOT_PROGRESS='):
         i += 1
-    elif not arg.startswith(('-W', '-DXNU_BOOT_PROGRESS=')):
+    elif not arg.startswith(('-W', '-DXNU_BOOT_PROGRESS=')) and arg not in ('-MD', '-MP'):
         command.append(arg)
     i += 1
 

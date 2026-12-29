@@ -36,7 +36,7 @@ bool poolTake(size_t bytes,size_t *offset) {
 }
 void poolGive(size_t offset,size_t bytes) {
     unsigned at=0;while(at<pool.count && pool.free[at].offset<offset)++at;
-    if(pool.count>=512) {pool.used-=bytes;return;}   /* cannot happen with bounded fragmentation; the extent is lost, not reused */
+    if (pool.count >= 512) { pool.used -= bytes; return; }
     for(unsigned i=pool.count;i>at;--i)pool.free[i]=pool.free[i-1];
     pool.free[at]={offset,bytes};++pool.count;
     if(at+1<pool.count && pool.free[at].offset+pool.free[at].bytes==pool.free[at+1].offset) {

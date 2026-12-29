@@ -119,12 +119,13 @@ def encode_der_tlv(tag: int, payload: bytes) -> bytes:
 
 def plist_value_to_der(val) -> bytes:
     if isinstance(val, bool):
-        return encode_der_tlv(0x01, b"\x01" if val else b"\x00")
+        return encode_der_tlv(0x01, b"\xff" if val else b"\x00")
     if isinstance(val, int):
         if val == 0:
             raw = b"\x00"
         else:
-            blen = (val.bit_length() + 8) // 8
+            adj = val + 1 if val < 0 else val
+            blen = (adj.bit_length() + 8) // 8
             raw = val.to_bytes(blen, "big", signed=True)
         return encode_der_tlv(0x02, raw)
     if isinstance(val, str):
@@ -513,9 +514,14 @@ def verify_target(target: Path) -> tuple[str, int, str]:
         # Also verify every file listed in CodeResources
         cr = plistlib.loads(code_resources_bytes)
         contents = target / "Contents"
+        contents_resolved = contents.resolve()
         files_v1 = cr.get("files", {})
         for rel, entry in cr.get("files2", {}).items():
-            fp = contents / rel
+            if not rel or rel.startswith("/") or "\\" in rel or ".." in Path(rel).parts:
+                raise SystemExit(f"VERIFY FAIL: unsafe CodeResources path: {rel!r}")
+            fp = (contents / rel).resolve()
+            if contents_resolved not in fp.parents:
+                raise SystemExit(f"VERIFY FAIL: CodeResources path escapes bundle: {rel!r}")
             if not fp.is_file():
                 raise SystemExit(f"VERIFY FAIL: sealed file missing: {rel}")
             if "cdhash" in entry:
@@ -541,9 +547,13 @@ def verify_target(target: Path) -> tuple[str, int, str]:
     if CSSLOT_ENTITLEMENTS in blobs and nspec >= CSSLOT_ENTITLEMENTS:
         if special_slot(CSSLOT_ENTITLEMENTS) != hashlib.sha256(blobs[CSSLOT_ENTITLEMENTS]).digest():
             raise SystemExit("VERIFY FAIL: Entitlements slot hash mismatch")
+    elif CSSLOT_ENTITLEMENTS in blobs:
+        raise SystemExit("VERIFY FAIL: Entitlements blob present in SuperBlob without specialSlot[-5] digest")
     if CSSLOT_DER_ENTITLEMENTS in blobs and nspec >= CSSLOT_DER_ENTITLEMENTS:
         if special_slot(CSSLOT_DER_ENTITLEMENTS) != hashlib.sha256(blobs[CSSLOT_DER_ENTITLEMENTS]).digest():
             raise SystemExit("VERIFY FAIL: DER Entitlements slot hash mismatch")
+    elif CSSLOT_DER_ENTITLEMENTS in blobs:
+        raise SystemExit("VERIFY FAIL: DER Entitlements blob present in SuperBlob without specialSlot[-7] digest")
 
     ident = cd[ioff : cd.index(b"\x00", ioff)].decode("utf-8")
     cdhash = hashlib.sha256(cd).hexdigest()[:40]

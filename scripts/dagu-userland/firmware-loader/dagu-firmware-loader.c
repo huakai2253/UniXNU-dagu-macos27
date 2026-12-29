@@ -99,6 +99,11 @@ load_and_validate_dir(const char *dir, const char *bt_override, dagu_loaded_fw_t
         fprintf(stderr, "dagu-firmware-loader: Adreno 650 FW OK (sqe=0x%08x gmu=%zuB zap=%zuB)\n",
                 sqe_ver, f->gmu_len, f->zap_len);
         ok_count++;
+    } else {
+        /* Drop incomplete/unvalidated GPU blobs so partial files are never pushed to the kernel */
+        free(f->gmu); f->gmu = NULL; f->gmu_len = 0;
+        free(f->sqe); f->sqe = NULL; f->sqe_len = 0;
+        free(f->zap); f->zap = NULL; f->zap_len = 0;
     }
     if (f->bt_bundle) {
         dagu_bt_bundle_view_t bv;

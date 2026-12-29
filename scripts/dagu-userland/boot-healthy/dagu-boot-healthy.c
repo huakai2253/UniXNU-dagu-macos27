@@ -133,16 +133,20 @@ run_exec_quiet(char *const argv[])
         _exit(127);
     }
     int status = 0;
-    if (waitpid(pid, &status, 0) < 0) return -2;
+    pid_t w;
+    do {
+        w = waitpid(pid, &status, 0);
+    } while (w < 0 && errno == EINTR);
+    if (w < 0) return -2;
     return (WIFEXITED(status) && WEXITSTATUS(status) == 0) ? 0 : -3;
 }
 
-/* Probe /dev/disk{0..5}s{1..8} for an unmounted FAT/ESP containing EFI/DAGU/boot-guard.bin,
- * mount read-write onto a private 0700 mountpoint, confirm healthy, and unmount cleanly. */
+/* Probe /dev/disk{0..5}s{1..8} READ-ONLY first so OEM VFAT partitions (modem/bluetooth/dsp/logfs)
+ * are never dirtied; ONLY remount read-write if EFI/DAGU/boot-guard.bin actually exists. */
 static int
 confirm_via_temp_esp_mount(void)
 {
-    char mnt_tmpl[] = "/tmp/dagu-esp-XXXXXX";
+    char mnt_tmpl[] = "/private/tmp/dagu-esp-XXXXXX";
     char *mnt = mkdtemp(mnt_tmpl);
     if (!mnt) return -1;
     (void)chmod(mnt, 0700);
@@ -155,16 +159,29 @@ confirm_via_temp_esp_mount(void)
             struct stat st;
             if (stat(dev, &st) != 0) continue;
 
-            char *mnt_argv[] = { (char *)"/sbin/mount_msdos", dev, mnt, NULL };
-            if (run_exec_quiet(mnt_argv) != 0) continue;
+            char *ro_argv[] = { (char *)"/sbin/mount_msdos", (char *)"-o", (char *)"rdonly", dev, mnt, NULL };
+            if (run_exec_quiet(ro_argv) != 0) continue;
 
             char gpath[256];
             snprintf(gpath, sizeof(gpath), "%s/EFI/DAGU/boot-guard.bin", mnt);
+            int found = (access(gpath, R_OK) == 0);
+            char *umnt_argv[] = { (char *)"/sbin/umount", mnt, NULL };
+            if (run_exec_quiet(umnt_argv) != 0) {
+                char *force_umnt[] = { (char *)"/sbin/umount", (char *)"-f", mnt, NULL };
+                (void)run_exec_quiet(force_umnt);
+                continue;
+            }
+            if (!found) continue;
+
+            char *rw_argv[] = { (char *)"/sbin/mount_msdos", dev, mnt, NULL };
+            if (run_exec_quiet(rw_argv) != 0) continue;
             if (access(gpath, R_OK | W_OK) == 0) {
                 result = confirm_guard_file(gpath);
             }
-            char *umnt_argv[] = { (char *)"/sbin/umount", mnt, NULL };
-            (void)run_exec_quiet(umnt_argv);
+            if (run_exec_quiet(umnt_argv) != 0) {
+                char *force_umnt[] = { (char *)"/sbin/umount", (char *)"-f", mnt, NULL };
+                (void)run_exec_quiet(force_umnt);
+            }
         }
     }
     (void)rmdir(mnt);

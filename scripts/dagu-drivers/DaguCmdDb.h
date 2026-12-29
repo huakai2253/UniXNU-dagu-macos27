@@ -54,16 +54,35 @@ typedef struct dagu_a650_cmddb_resources {
     uint32_t       cn0_addr;
 } dagu_a650_cmddb_resources_t;
 
+static inline uint8_t
+dagu_cmddb_u8(const uint8_t *p)
+{
+    return *(const volatile uint8_t *)p;
+}
+
 static inline uint16_t
 dagu_cmddb_u16(const uint8_t *p)
 {
-    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+    return (uint16_t)((uint16_t)dagu_cmddb_u8(p) | ((uint16_t)dagu_cmddb_u8(p + 1U) << 8));
 }
 
 static inline uint32_t
 dagu_cmddb_u32(const uint8_t *p)
 {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    return (uint32_t)dagu_cmddb_u8(p) |
+           ((uint32_t)dagu_cmddb_u8(p + 1U) << 8) |
+           ((uint32_t)dagu_cmddb_u8(p + 2U) << 16) |
+           ((uint32_t)dagu_cmddb_u8(p + 3U) << 24);
+}
+
+/* Safe byte-wise compare on Device-nGnRnE MMIO memory (avoids unaligned/vector memcmp Alignment Fault) */
+static inline int
+dagu_cmddb_id_eq8(const uint8_t *mmio_id, const uint8_t wanted[8])
+{
+    for (size_t i = 0; i < 8U; i++) {
+        if (dagu_cmddb_u8(mmio_id + i) != wanted[i]) return 0;
+    }
+    return 1;
 }
 
 /* Look up an RPMh resource by 1..8-char ASCII ID inside Qualcomm AOP cmd-db.
@@ -93,7 +112,7 @@ dagu_cmd_db_find(const uint8_t *db, size_t bytes, const char *name, dagu_cmd_db_
 
         for (size_t e = 0; e < cnt; e++) {
             size_t eoff = heads + e * DAGU_CMD_DB_ENTRY_BYTES;
-            if (memcmp(db + eoff, wanted, 8U) != 0) continue;
+            if (!dagu_cmddb_id_eq8(db + eoff, wanted)) continue;
 
             uint32_t addr    = dagu_cmddb_u32(db + eoff + 16U);
             uint16_t aux_len = dagu_cmddb_u16(db + eoff + 20U);

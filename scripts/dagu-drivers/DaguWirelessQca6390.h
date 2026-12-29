@@ -239,9 +239,12 @@ dagu_qca_bt_probe(const dagu_qca_bt_ops_t *ops, dagu_qca_bt_version_t *out)
 
     n = dagu_qca_bt_build_set_baud(tx, sizeof(tx), QCA_BAUDRATE_CODE_3000000);
     if (ops->uart_tx(ops->ctx, tx, n) != 0) return -8;
+    /* Allow QCA6390 ROM bootloader to switch baudrate before reconfiguring host UART */
+    if (ops->delay_ms) ops->delay_ms(ops->ctx, 5U);
     if (ops->uart_set_baud) {
         if (ops->uart_set_baud(ops->ctx, QCA_BT_OPER_BAUD) != 0) return -9;
     }
+    if (ops->delay_ms) ops->delay_ms(ops->ctx, 2U);
     out->baudrate = QCA_BT_OPER_BAUD;
     return 0;
 }
@@ -296,6 +299,8 @@ dagu_qca_bt_download_tlv(const dagu_qca_bt_ops_t *ops, const uint8_t *tlv, size_
         memcpy(params + 2U, tlv + off, chunk);
         size_t n = dagu_qca_bt_build_hci_cmd(pkt, sizeof(pkt), QCA_HCI_OCF_EDL_PATCH_CMD, params, (uint8_t)(2U + chunk));
         if (n == 0U || ops->uart_tx(ops->ctx, pkt, n) != 0) return -4;
+        /* Pace ROM bootloader RX buffer every segment so 777+ chunk transfers never overrun UART FIFO */
+        if (ops->delay_ms && ((chunks & 7U) == 7U)) ops->delay_ms(ops->ctx, 1U);
         off += chunk;
         chunks++;
     }

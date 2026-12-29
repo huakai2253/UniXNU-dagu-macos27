@@ -22,7 +22,7 @@ This is the local **macOS 27.3 porting repository** for the Xiaomi Pad 5 Pro 12.
 | 内存 / RAM | 6 GB / 8 GB / 12 GB SKU（当前本机实测 8 GB：`0x80000000 + 0x200000000`；其余 SKU 需实测） |
 | 存储 / Storage | UFS 3.1（`0x1d84000` / PHY `0x1d87000`）；`userdata first_lba = 0x290000`, `lba_bytes = 4096`，`last_lba` 待真机 `sgdisk -p` 实测 |
 | 触控与外设 / Input | Himax HX83121 SPI 10 指触控（SE4, IRQ TLMM 39）；Nanosic 803 磁吸键盘（SE2 `0x4c`）；霍尔盖板（TLMM 110/121） |
-| 音频 / Audio | 4× Cirrus CS35L41 功放（SE1/SE3 `0x40..0x43`）+ LPASS Tertiary TDM 48 kHz |
+| 音频 / Audio | 4× Cirrus CS35L41 功放（SE3 `0x41/0x43` + SE1 `0x40/0x41`）+ LPASS Tertiary TDM 48 kHz |
 | 无线 / Wireless | QCA6390 Wi-Fi 6 (PCIe0) + Bluetooth 5.2 (SE5 UART, 已提取验证 `htbtfw20.tlv` + `htnv20.bin`)；无蜂窝模块 (`not-applicable`) |
 | 供电与接口 / Power & USB | 10,000 mAh 双电芯（双 TI BQ27Z561 电量计）+ 67 W PD；USB-C 3.2 Gen1 (DWC3 xHCI + Parade PS5169 DP Alt-Mode) |
 | 目标系统 / Target OS | **macOS 27.3** (`macos-27.3-26C5035r`, `Mac17,11`, `xnu-12377.121.6`, 4 KiB 页表 + 3-tier SW-PAC) |
@@ -35,9 +35,9 @@ This is the local **macOS 27.3 porting repository** for the Xiaomi Pad 5 Pro 12.
 | --- | --- | --- |
 | **Mu-Silicium UEFI + 图形引导菜单** | `uefi-dagu/Platforms/Xiaomi/daguPkg/`, `scripts/dagu-bootmenu/`, `scripts/dagu-drivers/DaguBootGuard.h` | 本地 EDK2 `CLANGPDB` 已编出 `DaguBootMenuApp.efi` + `out/uefi/Mu-dagu-DEBUG.img`；含 A/B 槽位状态机、连续 2 次启动失败自动回滚（macOS 引导镜像须附带 `--unixnu` 嵌入 `UniXNUPkg` + `DarwinBootPkg`） |
 | **3-Tier Software PAC** | `scripts/rewrite-arm64e-pac.py`, `scripts/dagu-swpac/`, `patches/xnu-12377/` | 离线 Mach-O/fileset 重写 + 运行时 trap-once 动态补丁 + EL0/EL1 模拟，单元测试通过 |
-| **Adreno 650 完整 Metal 性能栈** | `scripts/dagu-gpu/Adreno650/`, `scripts/dagu-gpu/ArmSmmu4K/`, `scripts/dagu-gpu/A650Gmu.c`, `scripts/dagu-drivers/DaguGpuProbe.cpp`, `scripts/dagu-drivers/DaguDynamicScheduler.h` | 16 单元 `libAdreno650.a` + `NativeAdrenoA650Pipeline.cpp`（A650 Ring/CP/IRQ/Submit/Publish）、**256 MiB 连续 Write-Combine BO 池**、**SM8250 LLCC v2 (`SCID 11/12`) + UBWC 4.0 / HBB=16 / MAL=32**、**8 并发 Metal 客户端**、AOP `cmd-db` LPDDR5 带宽投票、TrustZone SCM PAS、GX 4 秒深睡 + 原生 120 Hz 动态调度 |
+| **Adreno 650 完整 Metal 性能栈** | `scripts/dagu-gpu/Adreno650/`, `scripts/dagu-gpu/ArmSmmu4K/`, `scripts/dagu-gpu/A650Gmu.c`, `scripts/dagu-drivers/DaguGpuProbe.cpp`, `scripts/dagu-drivers/DaguDynamicScheduler.h` | 16 单元 `libAdreno650.a` + `NativeAdrenoA650Pipeline.cpp`（A650 hw_init / Ring / CP / Timer / IRQ / Submit / Publish）、**192 MiB（8 GB SKU 默认，可调 256 MiB）连续 Write-Combine BO 池**、**SM8250 LLCC v2 (`SCID 11/12`) + UBWC 4.0 / HBB=16 / MAL=32**、**8 并发 Metal 客户端**、AOP `cmd-db` LPDDR5 带宽投票、TrustZone SCM PAS、GX 4 秒深睡 + 原生 120 Hz 动态调度 |
 | **9 项 XNU 板级驱动** | `scripts/dagu-drivers/Dagu*.cpp`, `scripts/build-dagu-drivers.py` | 0 静态 C++ 构造、0 FP/NEON、0 未解析 `dagu_*` 符号；含 GPU/DVFS、Himax 触控 HID、双路 KTZ8866 背光、Nanosic 键盘/霍尔、4×CS35L41 音频、QCA6390 BT/Wi-Fi、DWC3/PS5169 USB-C、双 BQ27Z561 电量计与 `DaguBoardRegistryService` |
-| **macOS 27.3 用户态与 Overlay** | `scripts/dagu-userland/`, `scripts/build-dagu-userland.py`, `scripts/make-macos-data-seed-linux.py`, `scripts/build-macos27-metal-addon.py` | 3 个 LaunchDaemon（`dagu-firmware-loader`、`dagu-thermald`、`dagu-boot-healthy`）、`disabled.plist`（禁用 6 项高开销/崩溃系统守护）、`firmware-manifest.json`、APFS Data 树合并与 `NGPUADD2` 打包 |
+| **macOS 27.3 用户态与 Overlay** | `scripts/dagu-userland/`, `scripts/build-dagu-userland.py`, `scripts/make-macos-data-seed-linux.py`, `scripts/build-macos27-metal-addon.py` | 3 个 LaunchDaemon（`dagu-firmware-loader`、`dagu-thermald`、`dagu-boot-healthy`）+ `org.dagu.gpu-perf-env`、`disabled.plist`（默认精简 17 项崩溃/高开销后台守护，可按参数恢复 Spotlight）、`firmware-manifest.json`、APFS Data 树合并与 `NGPUADD2` 打包 |
 | **本地离线 A/B 增量更新器** | `scripts/dagu-updater/dagu-updater.py` | 支持 `.daguupd` SHA-256 校验、A/B 试启动、连续 2 次失败自动回滚、防篡改阻断 |
 | **TWRP 风格触控 Recovery + 分区防火墙** | `scripts/dagu-recovery/` | 独立 ARM64 静态/动态 ELF（`out/dagu-recovery-ui-aarch64`），21+ 高通/小米底层 OEM 分区硬锁（`DaguPartitionGuard.h`），未实测 `last_lba` 强制拦截 |
 
@@ -51,7 +51,7 @@ This is the local **macOS 27.3 porting repository** for the Xiaomi Pad 5 Pro 12.
 # 1. 运行全量 9 阶段验证与 AArch64 静态审计（ASan/UBSan + 驱动/用户态/BootMenu/Updater/Recovery + check-dagu + porting-record）
 bash scripts/verify-all.sh
 
-# 2. 单独运行 38 项结构与交叉一致性诊断
+# 2. 单独运行 42 项结构与交叉一致性诊断
 python3 scripts/check-dagu.py --verbose
 
 # 3. 本地编译 Mu-Silicium UEFI 与图形引导菜单（输出 out/uefi/Mu-dagu-DEBUG.img）

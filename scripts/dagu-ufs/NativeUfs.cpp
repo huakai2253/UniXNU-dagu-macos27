@@ -1487,7 +1487,7 @@ extern "C" int native_ufs_part_find (const char *name, uint32_t *lun, uint64_t *
     memcpy (&entriesLba, buffer + 72, 8);
     memcpy (&count, buffer + 80, 4);
     memcpy (&size, buffer + 84, 4);
-    if (size < 128 || size > 4096 || count > 512) continue;
+    if (size < 128 || size > 4096 || (4096 % size) != 0 || count > 512) continue;
     for (uint32_t i = 0; i < count && !found; ++i) {
       const uint64_t at = static_cast<uint64_t> (i) * size;
       if (i == 0 || at % 4096 < size) {
@@ -1562,7 +1562,7 @@ extern "C" int native_ufs_log_open (uint64_t *firstLba, uint64_t *blocks, const 
     uint64_t partition = gStoreGeometry.last - gStoreGeometry.first + 1;
     uint64_t imageBlocks = (gStoreGeometry.imageBytes + 4095) / 4096;
     if (reserveBlocks () < kLogReserveBlocks + kExportBlocks) reason = "reserve too small for the log";
-    else if (partition - reserveBlocks () < imageBlocks + 1024) reason = "overlaps the root image";
+    else if (reserveBlocks () >= partition || partition - reserveBlocks () < imageBlocks + 1024) reason = "overlaps the root image";
     else {
       uint64_t first = gStoreGeometry.last + 1 - kLogReserveBlocks;
       // One write window covers the export region and the log: [first - kExportBlocks, first + kLogReserveBlocks).
@@ -2587,6 +2587,13 @@ bool NativeUfs::startRootUnverified (IOService *provider)
     if (layout) IOFree (layout, sizeof (RootLayout));
     return false;
   }
+  if (layout->manifestStatus != 0 || layout->windows == 0) {
+    rootDiagnosticFailure (layout->manifestStatus != 0 ? "root manifest missing or invalid" : "root manifest has zero windows");
+    IOFree (layout, sizeof (RootLayout));
+    return false;
+  }
+  gStoreGeometry = { true, layout->userdataFirst, layout->userdataLast, layout->imageBytes, layout->gptEntriesLba,
+                     layout->gptHeaderCrc, layout->gptEntriesCrc, layout->gptEntryCount };
   if (!IOService::start (provider)) {
     rootDiagnosticFailure ("root IOService start failed");
     IOFree (layout, sizeof (RootLayout));

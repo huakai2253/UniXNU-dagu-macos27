@@ -116,7 +116,6 @@ char dagu_usbc_row[160]      = "usbc=unprobed";
 char dagu_power_row[160]     = "power=unprobed";
 
 static volatile uint32_t      g_dagu_drivers_probed = 0U;
-static volatile uint32_t      g_dagu_mmio_lock      = 0U;
 static int                    g_dagu_live_gpu       = 0;
 static int                    g_dagu_live_bt        = 0;
 static const dagu_mmio_ops_t *g_override_mmio       = nullptr;
@@ -132,8 +131,12 @@ static void                    *g_cpu_sampler_ctx   = nullptr;
 static dagu_cpu_load_tracker_t  g_cpu_load_tracker  = {};
 /* Optional weak-linked Adreno submit diagnostic toggle (0 = fast path, 1 = diagnostic IB/coherence log) */
 extern volatile uint32_t native_adreno_diag_enabled __attribute__((weak_import));
-/* Optional weak-linked XNU scheduler load average (scaled by 1000 on Darwin: avenrun[0] / 1000 = runnable threads) */
-extern uint32_t avenrun[3] __attribute__((weak_import));
+/* Optional weak-linked XNU scheduler load average (`bsd/kern/kern_synch.c`: struct loadavg averunnable, FSCALE=2048) */
+struct dagu_xnu_loadavg {
+    uint32_t ldavg[3];
+    long     fscale;
+};
+extern struct dagu_xnu_loadavg averunnable __attribute__((weak_import));
 
 /* Unified Board Periodic Runtime Loop (zero static C++ constructors, POD state only):
  *   16 ms  (every 1 tick)  -> Nanosic 803 keyboard IRQ + GPU/CPU dynamic DVFS (TSENS + KGSL busy)
@@ -191,9 +194,10 @@ dagu_board_on_periodic_tick(OSObject *owner, IOTimerEventSource *sender)
             uint64_t total_t[DAGU_EPSS_CLUSTER_COUNT]  = { 0ULL, 0ULL, 0ULL };
             if (g_cpu_tick_sampler && g_cpu_tick_sampler(g_cpu_sampler_ctx, active_t, total_t) == 0) {
                 dagu_cpu_load_tracker_sample(&g_cpu_load_tracker, active_t, total_t, util);
-            } else if (&avenrun != nullptr && avenrun[0] > 0U) {
-                /* XNU avenrun[0] is fixed-point (LOAD_SCALE=2048): 1 runnable thread -> full Prime/Gold headroom */
-                uint32_t load_pct = (avenrun[0] * 100U) / 2048U;
+            } else if (&averunnable != nullptr && averunnable.ldavg[0] > 0U) {
+                /* XNU averunnable.ldavg[0] is fixed-point (fscale=2048): 1 runnable thread -> full Prime/Gold headroom */
+                uint32_t scale = (averunnable.fscale > 0L) ? static_cast<uint32_t>(averunnable.fscale) : 2048U;
+                uint32_t load_pct = static_cast<uint32_t>((static_cast<uint64_t>(averunnable.ldavg[0]) * 100ULL) / scale);
                 if (load_pct > 100U) load_pct = 100U;
                 util[0] = (load_pct > 35U) ? load_pct : 35U;
                 util[1] = (load_pct > 45U) ? load_pct : 45U;
@@ -398,31 +402,30 @@ dagu_board_map_mmio_window(uint64_t phys_addr)
         if (phys_addr < w.phys || phys_addr + 4ULL > w.phys + w.size) continue;
         volatile uint8_t *virt = __atomic_load_n(&w.virt, __ATOMIC_ACQUIRE);
         if (!virt) {
-            while (__atomic_exchange_n(&g_dagu_mmio_lock, 1U, __ATOMIC_ACQUIRE) != 0U) {
-#if defined(__aarch64__)
-                __asm__ volatile("yield" ::: "memory");
-#endif
+            /* Never hold a spinlock across blocking IOKit allocations/mappings:
+             * allocate outside any lock and publish atomically with CAS. */
+            IOMemoryDescriptor *desc = IOMemoryDescriptor::withPhysicalAddress(
+                static_cast<IOPhysicalAddress>(w.phys),
+                static_cast<IOByteCount>(w.size),
+                kIODirectionInOut
+            );
+            if (!desc) return nullptr;
+            IOMemoryMap *map = desc->map(kIOMapInhibitCache);
+            if (!map) {
+                desc->release();
+                return nullptr;
             }
-            virt = __atomic_load_n(&w.virt, __ATOMIC_ACQUIRE);
-            if (!virt) {
-                IOMemoryDescriptor *desc = IOMemoryDescriptor::withPhysicalAddress(
-                    static_cast<IOPhysicalAddress>(w.phys),
-                    static_cast<IOByteCount>(w.size),
-                    kIODirectionInOut
-                );
-                if (desc) {
-                    IOMemoryMap *map = desc->map(kIOMapInhibitCache);
-                    if (map) {
-                        w.desc = desc;
-                        w.map  = map;
-                        virt = reinterpret_cast<volatile uint8_t *>(map->getVirtualAddress());
-                        __atomic_store_n(&w.virt, virt, __ATOMIC_RELEASE);
-                    } else {
-                        desc->release();
-                    }
-                }
+            volatile uint8_t *cand = reinterpret_cast<volatile uint8_t *>(map->getVirtualAddress());
+            volatile uint8_t *expected = nullptr;
+            if (__atomic_compare_exchange_n(&w.virt, &expected, cand, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+                w.desc = desc;
+                w.map  = map;
+                virt = cand;
+            } else {
+                map->release();
+                desc->release();
+                virt = expected;
             }
-            __atomic_store_n(&g_dagu_mmio_lock, 0U, __ATOMIC_RELEASE);
             if (!virt) return nullptr;
         }
         return virt + (phys_addr - w.phys);
@@ -616,13 +619,17 @@ dagu_boot_arg_int(const char *name, int default_val)
  * administrator privilege before accepting firmware or scheduler policy mutations. */
 class DaguBoardRegistryService : public IOService {
     OSDeclareDefaultStructors(DaguBoardRegistryService);
-    OSDictionary *retained_fw_ = nullptr;
+    OSDictionary *retained_fw_[4] = { nullptr, nullptr, nullptr, nullptr };
+    uint32_t      retained_fw_count_ = 0U;
 public:
     virtual void free(void) override {
-        if (retained_fw_) {
-            retained_fw_->release();
-            retained_fw_ = nullptr;
+        for (uint32_t i = 0; i < retained_fw_count_ && i < 4U; i++) {
+            if (retained_fw_[i]) {
+                retained_fw_[i]->release();
+                retained_fw_[i] = nullptr;
+            }
         }
+        retained_fw_count_ = 0U;
         IOService::free();
     }
     virtual IOReturn setProperties(OSObject *properties) override {
@@ -639,7 +646,7 @@ public:
             dagu_sched_set_background_only(bg->unsigned32BitValue() ? 1 : 0);
         }
         if (OSDictionary *fw = OSDynamicCast(OSDictionary, dict->getObject("DaguFirmwareBundle"))) {
-            if (retained_fw_) return kIOReturnExclusiveAccess;
+            if (retained_fw_count_ >= 4U) return kIOReturnExclusiveAccess;
             fw->retain();
             const char *const kNames[4] = {
                 "a650_gmu.bin", "a650_sqe.fw", "a650_zap.mdt", "dagu-bt-firmware.bin"
@@ -654,7 +661,7 @@ public:
                 }
             }
             if (accepted > 0) {
-                retained_fw_ = fw;
+                retained_fw_[retained_fw_count_++] = fw;
             } else {
                 fw->release();
                 return kIOReturnBadArgument;
@@ -681,7 +688,8 @@ dagu_board_sync_ioregistry_telemetry(void)
     if (temp_mc != g_dagu_reg_last_temp_mc || pressure != g_dagu_reg_last_pressure) {
         g_dagu_reg_last_temp_mc = temp_mc;
         g_dagu_reg_last_pressure = pressure;
-        g_dagu_reg_svc->setProperty("DaguDieTempMilliC", static_cast<uint64_t>(static_cast<uint32_t>(temp_mc)), 32U);
+        /* Sign-extend temp_mc to 64-bit OSNumber so negative temperatures serialize cleanly to CFNumber */
+        g_dagu_reg_svc->setProperty("DaguDieTempMilliC", static_cast<uint64_t>(static_cast<int64_t>(temp_mc)), 64U);
         g_dagu_reg_svc->setProperty("DaguThermalPressureLevel", static_cast<uint64_t>(pressure), 32U);
         g_dagu_reg_svc->messageClients(kIOMessageServicePropertyChange);
     }
@@ -709,6 +717,7 @@ dagu_board_register_ioregistry_service(void)
     g_dagu_reg_svc = svc;
     dagu_board_sync_ioregistry_telemetry();
     svc->registerService();
+    svc->release(); /* root retains svc after attach() */
 #endif
 }
 

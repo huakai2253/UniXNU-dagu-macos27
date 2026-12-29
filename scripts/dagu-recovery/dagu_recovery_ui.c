@@ -16,6 +16,7 @@
  *         - real Linux sync() + reboot() / bootloader restart2
  */
 #define _GNU_SOURCE
+#include <errno.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -383,25 +384,27 @@ apply_live_update(const char *esp_dir, dagu_rec_state_t *st)
         snprintf(st->status_banner, sizeof(st->status_banner), "UPDATE FAILED: FORK ERROR");
         return -2;
     }
+    if (!has_pub) {
+        st->update_pct = 0U;
+        snprintf(st->status_banner, sizeof(st->status_banner),
+                 "REFUSED: MISSING ED25519 PUBKEY (EFI/DAGU/update-pub.pem)");
+        return -4;
+    }
     if (pid == 0) {
-        if (has_pub) {
-            char *argv[] = {
-                (char *)"/usr/bin/python3", (char *)updater, (char *)"apply",
-                bundle, (char *)"--esp-dir", (char *)esp_dir,
-                (char *)"--pubkey", pubkey, NULL
-            };
-            execv(argv[0], argv);
-        } else {
-            char *argv[] = {
-                (char *)"/usr/bin/python3", (char *)updater, (char *)"apply",
-                bundle, (char *)"--esp-dir", (char *)esp_dir, NULL
-            };
-            execv(argv[0], argv);
-        }
+        char *argv[] = {
+            (char *)"/usr/bin/python3", (char *)updater, (char *)"apply",
+            bundle, (char *)"--esp-dir", (char *)esp_dir,
+            (char *)"--pubkey", pubkey, NULL
+        };
+        execv(argv[0], argv);
         _exit(127);
     }
     int wstatus = 0;
-    if (waitpid(pid, &wstatus, 0) < 0 || !WIFEXITED(wstatus) || WEXITSTATUS(wstatus) != 0) {
+    pid_t w;
+    do {
+        w = waitpid(pid, &wstatus, 0);
+    } while (w < 0 && errno == EINTR);
+    if (w < 0 || !WIFEXITED(wstatus) || WEXITSTATUS(wstatus) != 0) {
         st->update_pct = 0U;
         snprintf(st->status_banner, sizeof(st->status_banner),
                  "UPDATE VERIFICATION OR STAGING FAILED (CHECK SHA256 / ED25519 SIG)");
@@ -421,8 +424,8 @@ scale_evdev_axis(int32_t val, int32_t amin, int32_t amax, uint32_t target_max)
     }
     if (val <= amin) return 0U;
     if (val >= amax) return target_max;
-    uint64_t num = (uint64_t)(val - amin) * (uint64_t)target_max;
-    uint64_t den = (uint64_t)(amax - amin);
+    uint64_t num = (uint64_t)((int64_t)val - (int64_t)amin) * (uint64_t)target_max;
+    uint64_t den = (uint64_t)((int64_t)amax - (int64_t)amin);
     return (uint32_t)(num / den);
 }
 
@@ -477,10 +480,15 @@ run_linux_fb(const char *fb_dev, const char *touch_dev, const char *esp_dir)
 
         struct input_event ev;
         int32_t raw_x = 0, raw_y = 0;
+        int mt_lift_pending = 0;
         while (read(tfd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
             if (ev.type == EV_ABS && (ev.code == ABS_MT_POSITION_X || ev.code == ABS_X)) raw_x = ev.value;
             if (ev.type == EV_ABS && (ev.code == ABS_MT_POSITION_Y || ev.code == ABS_Y)) raw_y = ev.value;
-            if (ev.type == EV_KEY && ev.code == BTN_TOUCH && ev.value == 0) {
+            if (ev.type == EV_ABS && ev.code == ABS_MT_TRACKING_ID && ev.value == -1) mt_lift_pending = 1;
+            int tap_release = (ev.type == EV_KEY && ev.code == BTN_TOUCH && ev.value == 0) ||
+                              (ev.type == EV_SYN && ev.code == SYN_REPORT && mt_lift_pending);
+            if (tap_release) {
+                mt_lift_pending = 0;
                 uint32_t px = scale_evdev_axis(raw_x, abs_x.minimum, abs_x.maximum, fb.width  - 1U);
                 uint32_t py = scale_evdev_axis(raw_y, abs_y.minimum, abs_y.maximum, fb.height - 1U);
                 uint32_t lx = fb.rotate_cw90 ? py : px;
@@ -488,9 +496,11 @@ run_linux_fb(const char *fb_dev, const char *touch_dev, const char *esp_dir)
                 if (lx >= DAGU_BM_LOGICAL_W) lx = DAGU_BM_LOGICAL_W - 1U;
                 if (ly >= DAGU_BM_LOGICAL_H) ly = DAGU_BM_LOGICAL_H - 1U;
 
+                dagu_boot_guard_t prev_guard = st.guard;
                 dagu_rec_cmd_t cmd = dagu_rec_handle_touch(&st, lx, ly);
                 if (cmd == DAGU_REC_CMD_ROLLBACK_SLOT || cmd == DAGU_REC_CMD_MARK_HEALTHY) {
                     if (save_boot_guard_file(guard_file, &st.guard) != 0) {
+                        st.guard = prev_guard; /* Revert in-memory state if disk write failed */
                         snprintf(st.status_banner, sizeof(st.status_banner),
                                  "ERROR: FAILED WRITING %.90s", guard_file);
                     }

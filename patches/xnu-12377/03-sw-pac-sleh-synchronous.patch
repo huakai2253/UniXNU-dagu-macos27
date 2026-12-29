@@ -121,9 +121,11 @@ index 0554aa8..76147d8 100644
 +	void *ns64 = is_neon_saved_state64(&context->ns) ? (void *)neon_state64(&context->ns) : NULL;
 +	int handled = 0;
 +	if (!is_el1) {
++		boolean_t prev_intr = ml_set_interrupts_enabled(TRUE);
 +		handled = (&pipa_swpac_handle_sleh_ctx != NULL)
 +		    ? pipa_swpac_handle_sleh_ctx(ss64, ns64, esr, 0)
 +		    : pipa_swpac_handle_sleh(ss64, esr, 0);
++		(void)ml_set_interrupts_enabled(prev_intr);
 +	} else {
 +		unsigned int cpu = (unsigned int)cpu_number();
 +		if (cpu >= MAX_CPUS) {

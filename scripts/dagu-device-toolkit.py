@@ -166,8 +166,12 @@ def cmd_probe(_args: argparse.Namespace) -> None:
     meminfo = run_adb(["shell", "cat", "/proc/meminfo"])
     m_mem = re.search(r"MemTotal:\s+(\d+)\s+kB", meminfo)
     mem_kb = int(m_mem.group(1)) if m_mem else 0
-    dram_gib = 12 if mem_kb > 9_000_000 else (8 if mem_kb > 6_500_000 else 6)
-    dram_hex = hex(dram_gib * 1024 * 1024 * 1024)
+    if mem_kb <= 0:
+        dram_gib = None
+        dram_hex = "TODO(unmeasured)"
+    else:
+        dram_gib = 12 if mem_kb > 9_000_000 else (8 if mem_kb > 6_500_000 else 6)
+        dram_hex = hex(dram_gib * 1024 * 1024 * 1024)
 
     ud_dev = run_adb(["shell", "readlink", "-f", "/dev/block/by-name/userdata"]).strip()
     ud_part = Path(ud_dev).name if ud_dev.startswith("/dev/block/") else "sda34"
@@ -222,6 +226,8 @@ def cmd_pull_firmware(args: argparse.Namespace) -> None:
         rel = f".cache/firmware/device-pulled/{fname}"
         if ok:
             (overlay_fw_dir / fname).write_bytes(data)
+        else:
+            dst.unlink(missing_ok=True)
         if ok and rel not in existing:
             new_lines.append(f"{rel} | on-device({remote}) | {digest} | {consumer}")
     if new_lines:
@@ -263,16 +269,22 @@ def cmd_safe_boot(args: argparse.Namespace) -> None:
 def cmd_self_test(_args: argparse.Namespace) -> None:
     rp = BT_SUBSYS_DIR / "htbtfw20.tlv"
     nv = BT_SUBSYS_DIR / "htnv20.bin"
-    assert rp.is_file() and nv.is_file(), f"missing extracted BT firmware in {BT_SUBSYS_DIR}"
+    if not (rp.is_file() and nv.is_file()):
+        raise SystemExit(f"missing extracted BT firmware in {BT_SUBSYS_DIR}")
     info = pack_bt_bundle(rp, nv, OUT_BT_BUNDLE)
     rp2, nv2 = unpack_and_verify_bt_bundle(OUT_BT_BUNDLE)
-    assert rp2 == rp.read_bytes() and nv2 == nv.read_bytes(), "BT bundle round-trip mismatch"
-    assert validate_firmware_header("a650_zap.mdt", b"\x7fELF" + b"\x00" * 60)[0]
-    assert validate_firmware_header("board-2.bin", b"QCA-ATH11K-BOARD" + b"\x00" * 64)[0]
-    assert validate_firmware_header("a650_sqe.fw", struct.pack("<I", 0x01050650) + b"\x00" * 0x4000)[0]
+    if rp2 != rp.read_bytes() or nv2 != nv.read_bytes():
+        raise SystemExit("BT bundle round-trip mismatch")
+    if not validate_firmware_header("a650_zap.mdt", b"\x7fELF" + b"\x00" * 60)[0]:
+        raise SystemExit("a650_zap.mdt header validator failed")
+    if not validate_firmware_header("board-2.bin", b"QCA-ATH11K-BOARD" + b"\x00" * 64)[0]:
+        raise SystemExit("board-2.bin header validator failed")
+    if not validate_firmware_header("a650_sqe.fw", struct.pack("<I", 0x01050650) + b"\x00" * 0x4000)[0]:
+        raise SystemExit("a650_sqe.fw header validator failed")
     # Verify 512B sysfs -> 4096B UFS LBA conversion (0x290000 * 8 = 21495808)
     f_lba, l_lba = sysfs_512b_to_lba(0x290000 * 8, 1024 * 8, 4096)
-    assert f_lba == 0x290000 and l_lba == 0x2903FF, f"LBA conversion bug: {hex(f_lba)}..{hex(l_lba)}"
+    if f_lba != 0x290000 or l_lba != 0x2903FF:
+        raise SystemExit(f"LBA conversion bug: {hex(f_lba)}..{hex(l_lba)}")
     print(f"PASS: dagu-device-toolkit self-test (real BT bundle {info['bytes']} B, fnv1a={info['fnv1a_32']}, sha256={info['sha256'][:16]}...)")
 
 

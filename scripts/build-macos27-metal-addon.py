@@ -42,7 +42,8 @@ def parse_cdhash(output: str) -> str:
     m = re.search(r"^CDHash=([0-9a-f]{40})$", output, re.M)
     if not m:
         raise SystemExit(f"Failed to parse CDHash from signer output:\n{output}")
-    assert re.search(r"^Page size=4096$", output, re.M), f"Expected 4096-byte page size:\n{output}"
+    if not re.search(r"^Page size=4096$", output, re.M):
+        raise SystemExit(f"Expected 4096-byte page size:\n{output}")
     return m.group(1)
 
 
@@ -88,8 +89,10 @@ def pack_ngpuadd2(entries: list[tuple[str, int, bytes]]) -> bytes:
 
 
 def valid_trustcache_bundle(data: bytes) -> bool:
+    if len(data) < 4:
+        return False
     count = struct.unpack_from("<I", data, 0)[0]
-    if not 0 < count <= 128:
+    if not 0 < count <= 128 or len(data) < 4 + 4 * count:
         return False
     for index in range(count):
         start = struct.unpack_from("<I", data, 4 + 4 * index)[0]

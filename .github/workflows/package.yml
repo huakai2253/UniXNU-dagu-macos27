@@ -175,7 +175,7 @@ jobs:
         env:
           UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
           UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
-          UNIXNU_DTB: bootimg/dagu.dtb
+          UNIXNU_DTB: ${{ github.workspace }}/device/bootimg/dagu.dtb
           GITHUB_TOKEN: ${{ github.token }}
           OS_TARGET: ${{ inputs.os || 'macos-27' }}
           BUILD_UEFI: ${{ inputs.build_uefi == true }}

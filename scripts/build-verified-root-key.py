@@ -35,6 +35,8 @@ out.mkdir(parents=True, exist_ok=True)
 
 key_bytes = bytes(VR_KEY_BYTES)
 key_source = "placeholder-zero"
+if args.pin and not args.key:
+    sys.exit("build-verified-root-key: --pin requires --key or DAGU_VERIFIED_ROOT_KEY")
 if args.key:
     kp = Path(args.key).expanduser()
     if not kp.is_file():
@@ -115,5 +117,12 @@ for src in sources:
 
 archive = out / "libVerifiedRootKey.a"
 archive.unlink(missing_ok=True)
-subprocess.run(["xcrun", "ar", "rcs", str(archive), *[str(o) for o in objs]], check=True)
+for ar in (["xcrun", "ar"], ["ar"]):
+    try:
+        subprocess.run(ar + ["rcs", str(archive), *[str(o) for o in objs]], check=True)
+        break
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        continue
+else:
+    sys.exit("build-verified-root-key: no usable ar tool found")
 print(f"PASS: VerifiedRootKey archived {len(objs)} objects -> {archive} (key={key_source})")

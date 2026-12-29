@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import py_compile
 import re
 import shutil
@@ -85,7 +86,9 @@ class DiagnosticsRunner:
         sub = "uefi"
         preflight = ROOT / "scripts/preflight-dagu-firmware.py"
         if preflight.is_file():
-            r = subprocess.run([sys.executable, str(preflight), "--uefi", str(ROOT / "uefi-dagu"), "--device", str(ROOT)], cwd=ROOT, capture_output=True, text=True)
+            env = dict(os.environ)
+            env["UNIXNU_AUTO_FETCH_XBL"] = "0"
+            r = subprocess.run([sys.executable, str(preflight), "--uefi", str(ROOT / "uefi-dagu"), "--device", str(ROOT)], cwd=ROOT, env=env, capture_output=True, text=True)
             out = (r.stdout + r.stderr).strip().splitlines()
             summary = out[-1] if out else f"rc={r.returncode}"
             self.record(sub, "preflight-dagu-firmware", r.returncode == 0, summary)
@@ -105,12 +108,11 @@ class DiagnosticsRunner:
         else:
             self.record(sub, "dagu.dtb FDT magic & parity", False, "missing bootimg/dagu.dtb or uefi-dagu DTB copy")
 
-        wsl_sh = ROOT / "scripts/build-uefi-wsl.sh"
-        if wsl_sh.is_file():
-            raw = wsl_sh.read_bytes()
-            self.record(sub, "build-uefi-wsl.sh LF endings", b"\r\n" not in raw, f"{len(raw)} B, LF-only={b'\\r\\n' not in raw}")
-        else:
-            self.record(sub, "build-uefi-wsl.sh LF endings", False, "missing scripts/build-uefi-wsl.sh")
+        lf_targets = sorted(
+            [*(ROOT / "scripts").glob("*.sh"), *(ROOT / "scripts").glob("build-*.py")]
+        )
+        crlf_files = [p.name for p in lf_targets if b"\r\n" in p.read_bytes()]
+        self.record(sub, "shell & build scripts LF endings", not crlf_files, f"{len(lf_targets)} scripts checked, crlf={crlf_files}")
 
         board = self.load_toml("board.toml")
         xbl = ROOT / ".cache/firmware/xbl.elf"
@@ -461,17 +463,21 @@ class DiagnosticsRunner:
     # -------------------- 10. Repository Hygiene --------------------
     def check_hygiene(self) -> None:
         sub = "hygiene"
-        py_files = sorted((ROOT / "scripts").glob("*.py"))
+        py_files = sorted((ROOT / "scripts").rglob("*.py"))
         bad: list[str] = []
         for pf in py_files:
             try:
                 py_compile.compile(str(pf), doraise=True)
             except py_compile.PyCompileError as exc:
                 bad.append(f"{pf.name}: {exc.msg}")
-        self.record(sub, "scripts/*.py syntax compilation", not bad, f"{len(py_files)} scripts checked, errors={len(bad)}")
+        self.record(sub, "scripts/**/*.py syntax compilation", not bad, f"{len(py_files)} scripts checked, errors={len(bad)}")
 
         r = subprocess.run(["git", "ls-files", ".cache/firmware", "uefi-dagu/Binaries/dagu", "uefi-dagu/Platforms/Xiaomi/daguPkg/Binaries"], cwd=ROOT, capture_output=True, text=True)
         tracked_blobs = [ln for ln in r.stdout.splitlines() if ln.strip()]
+        uefi_git = ROOT / "uefi-dagu/.git"
+        if uefi_git.exists():
+            r2 = subprocess.run(["git", "ls-files", "Binaries/dagu", "Platforms/Xiaomi/daguPkg/Binaries"], cwd=ROOT / "uefi-dagu", capture_output=True, text=True)
+            tracked_blobs += [f"uefi-dagu/{ln}" for ln in r2.stdout.splitlines() if ln.strip()]
         self.record(sub, "no tracked OEM blobs in git", r.returncode == 0 and not tracked_blobs, f"tracked_oem_files={len(tracked_blobs)}")
 
         # Verify shared BootGuard / BootMenu headers have not drifted between scripts/ and uefi-dagu/

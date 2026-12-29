@@ -148,7 +148,7 @@ static inline uint8_t
 dagu_gpu_dvfs_thermal_ceiling(int32_t temp_mc)
 {
     if (temp_mc >= DAGU_THERM_HARD_CAP_MC) return 4U; /* 490 MHz */
-    if (temp_mc >= DAGU_THERM_MED_CAP_MC)  return 6U; /* 587 MHz */
+    if (temp_mc >= DAGU_THERM_MED_CAP_MC)  return 5U; /* 525 MHz */
     if (temp_mc >= DAGU_THERM_SOFT_CAP_MC) return 6U; /* 587 MHz */
     return DAGU_GPU_OPP_LEVELS;                       /* 670 MHz uncapped */
 }
@@ -160,7 +160,7 @@ dagu_gpu_dvfs_tick(dagu_gpu_dvfs_t *st, uint64_t now_us,
                    uint32_t last_frame_us, int32_t temp_mc)
 {
     if (!st) return 1U;
-    uint32_t util = (window_us > 0U) ? ((busy_us * 100U) / window_us) : 0U;
+    uint32_t util = (window_us > 0U) ? (uint32_t)(((uint64_t)busy_us * 100ULL) / (uint64_t)window_us) : 0U;
     if (util > 100U) util = 100U;
     st->last_util_pct = util;
     st->last_frame_us = last_frame_us;

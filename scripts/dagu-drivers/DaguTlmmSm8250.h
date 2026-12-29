@@ -60,6 +60,9 @@ extern "C" {
 #define SM8250_TLMM_INTR_DETECT_NEG_EDGE 2U
 #define SM8250_TLMM_INTR_DETECT_DUAL     3U
 #define SM8250_TLMM_INTR_RAW_STATUS_EN   (1U << 4)
+#define SM8250_TLMM_INTR_TARGET_SHIFT    5U
+#define SM8250_TLMM_INTR_TARGET_MASK     (0x7U << SM8250_TLMM_INTR_TARGET_SHIFT)
+#define SM8250_TLMM_INTR_TARGET_APSS     3U  /* Route summary IRQ to APSS (Linux pinctrl-sm8250) */
 
 /* TLMM_INTR_STATUS bitfields */
 #define SM8250_TLMM_INTR_STATUS_BIT (1U << 0)
@@ -178,14 +181,17 @@ dagu_tlmm_pulse_reset(const dagu_mmio_ops_t *mmio, uint32_t pin, uint32_t low_ms
     return 0;
 }
 
-/* Arm per-pin TLMM interrupt latch (RAW_STATUS_EN + polarity/detect) so INTR_STATUS latches */
+/* Arm per-pin TLMM interrupt latch (RAW_STATUS_EN + polarity/detect + APSS target routing) */
 static inline int
 dagu_tlmm_config_irq(const dagu_mmio_ops_t *mmio, uint32_t pin, int active_high, uint32_t detect_mode)
 {
     uint64_t base = dagu_tlmm_pin_phys(pin);
     if (!mmio || !mmio->read32 || !mmio->write32 || base == 0ULL) return -1;
-    uint32_t cfg = SM8250_TLMM_INTR_RAW_STATUS_EN | SM8250_TLMM_INTR_ENABLE_BIT |
-                   ((detect_mode & 0x3U) << SM8250_TLMM_INTR_DETECT_SHIFT);
+    uint32_t cfg = mmio->read32(mmio->ctx, base + SM8250_TLMM_REG_INTR_CFG);
+    cfg &= ~(SM8250_TLMM_INTR_POL_HIGH_BIT | (0x3U << SM8250_TLMM_INTR_DETECT_SHIFT) | SM8250_TLMM_INTR_TARGET_MASK);
+    cfg |= SM8250_TLMM_INTR_RAW_STATUS_EN | SM8250_TLMM_INTR_ENABLE_BIT |
+           ((detect_mode & 0x3U) << SM8250_TLMM_INTR_DETECT_SHIFT) |
+           (SM8250_TLMM_INTR_TARGET_APSS << SM8250_TLMM_INTR_TARGET_SHIFT);
     if (active_high) cfg |= SM8250_TLMM_INTR_POL_HIGH_BIT;
     mmio->write32(mmio->ctx, base + SM8250_TLMM_REG_INTR_CFG, cfg);
     return 0;

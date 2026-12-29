@@ -88,33 +88,24 @@ int xnuCasU32(void *, uint32_t *alias, uint32_t *expected, uint32_t desired) {
 }
 
 void xnuSyncIcache(void *, uint64_t alias_va, uint64_t exec_va) {
+    (void)exec_va;
 #if defined(__aarch64__)
-    // Clean D-cache to PoU on the written kernel alias, then invalidate I-cache to PoU across ISH
-    // on the execution VA (and alias VA if distinct, covering both VIPT and PIPT I-caches).
+    // Clean D-cache to PoU on the always-mapped kernel direct-map alias, then broadcast
+    // inner-shareable I-cache invalidation (`ic ialluis`). Avoids `ic ivau` on untrusted
+    // EL0 VAs (which can fault if concurrently unmapped) and covers VIPT L1I aliases on A55.
     __asm__ volatile(
         "dsb ish\n\t"
         "dc cvau, %[alias]\n\t"
         "dsb ish\n\t"
-        "ic ivau, %[exec]\n\t"
+        "ic ialluis\n\t"
         "dsb ish\n\t"
         "isb\n\t"
         :
-        : [alias] "r"(alias_va), [exec] "r"(exec_va)
+        : [alias] "r"(alias_va)
         : "memory"
     );
-    if (alias_va != exec_va) {
-        __asm__ volatile(
-            "ic ivau, %[alias]\n\t"
-            "dsb ish\n\t"
-            "isb\n\t"
-            :
-            : [alias] "r"(alias_va)
-            : "memory"
-        );
-    }
 #else
     (void)alias_va;
-    (void)exec_va;
 #endif
 }
 

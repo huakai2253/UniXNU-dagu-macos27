@@ -54,6 +54,7 @@ struct A650LivePipeline {
     A650MmioCookie            mmio;
     A650IdleState             idle_state;
     NativeAdrenoRingIo        io;
+    NativeAdrenoTimeIo        time_io;
     NativeAdrenoRingCache     cache;
     NativeAdrenoRingClock     clock;
     NativeAdrenoAbiDeviceInfo info;
@@ -64,10 +65,12 @@ struct A650LivePipeline {
     alignas(NativeAdrenoCpInit) uint8_t cp_buf[sizeof(NativeAdrenoCpInit)];
     alignas(NativeAdrenoSubmit) uint8_t submit_buf[sizeof(NativeAdrenoSubmit)];
     alignas(NativeAdrenoIrq)    uint8_t irq_buf[sizeof(NativeAdrenoIrq)];
+    alignas(NativeAdrenoTimer)  uint8_t timer_buf[sizeof(NativeAdrenoTimer)];
     NativeAdrenoRing         *ring;
     NativeAdrenoCpInit       *cp;
     NativeAdrenoSubmit       *submit;
     NativeAdrenoIrq          *irq;
+    NativeAdrenoTimer        *timer;
     bool                      published;
 };
 
@@ -79,10 +82,11 @@ static void
 a650_cleanup_pipeline(A650LivePipeline *p)
 {
     if (!p) return;
-    if (p->irq)    { p->irq->~NativeAdrenoIrq();       p->irq = nullptr; }
-    if (p->submit) { p->submit->~NativeAdrenoSubmit(); p->submit = nullptr; }
-    if (p->cp)     { p->cp->~NativeAdrenoCpInit();     p->cp = nullptr; }
-    if (p->ring)   { p->ring->~NativeAdrenoRing();     p->ring = nullptr; }
+    if (p->timer)  { p->timer->~NativeAdrenoTimer();    p->timer = nullptr; }
+    if (p->irq)    { p->irq->~NativeAdrenoIrq();        p->irq = nullptr; }
+    if (p->submit) { p->submit->~NativeAdrenoSubmit();  p->submit = nullptr; }
+    if (p->cp)     { p->cp->~NativeAdrenoCpInit();      p->cp = nullptr; }
+    if (p->ring)   { p->ring->~NativeAdrenoRing();      p->ring = nullptr; }
     for (unsigned i = 0; i < 3U; i++) {
         if (p->maps[i])  { p->maps[i]->release();  p->maps[i] = nullptr; }
         if (p->descs[i]) { p->descs[i]->release(); p->descs[i] = nullptr; }
@@ -162,11 +166,17 @@ a650_idle(void *cookie)
         return 0;
     }
     uint64_t now = a650_now_us(nullptr);
-    if (st->last_idle_us == 0ULL || now < st->last_idle_us || (now - st->last_idle_us) > 2000ULL) {
-        st->spin_step = 0U;
+    uint64_t last = __atomic_load_n(&st->last_idle_us, __ATOMIC_RELAXED);
+    uint32_t step = 0U;
+    if (last == 0ULL || now < last || (now - last) > 2000ULL) {
+        __atomic_store_n(&st->spin_step, 1U, __ATOMIC_RELAXED);
+        step = 0U;
+    } else {
+        step = __atomic_fetch_add(&st->spin_step, 1U, __ATOMIC_RELAXED);
+        if (step >= 32U) {
+            __atomic_store_n(&st->spin_step, 32U, __ATOMIC_RELAXED);
+        }
     }
-    uint32_t step = st->spin_step;
-    if (st->spin_step < 32U) st->spin_step++;
     if (step < 4U) {
         IODelay(2U);
     } else if (step < 8U) {
@@ -176,7 +186,7 @@ a650_idle(void *cookie)
     } else {
         IOSleep(1U);
     }
-    st->last_idle_us = a650_now_us(nullptr);
+    __atomic_store_n(&st->last_idle_us, a650_now_us(nullptr), __ATOMIC_RELAXED);
     return 0;
 }
 
@@ -237,6 +247,7 @@ NativeAdrenoA650StartAndPublish(
     p->mmio = { kgsl_virt, kgsl_bytes };
     p->idle_state = { 0ULL, 0U };
     p->io = { &p->mmio, a650_write32, a650_read32, a650_barrier, nullptr, nullptr };
+    p->time_io = { &p->mmio, a650_read32 };
     p->cache = { nullptr, a650_cache_publish, a650_cache_acquire };
     p->clock = { &p->idle_state, a650_now_us, a650_idle };
 
@@ -244,8 +255,37 @@ NativeAdrenoA650StartAndPublish(
     p->cp     = new (A650PlacementTag{}, p->cp_buf)     NativeAdrenoCpInit();
     p->submit = new (A650PlacementTag{}, p->submit_buf) NativeAdrenoSubmit();
     p->irq    = new (A650PlacementTag{}, p->irq_buf)    NativeAdrenoIrq();
+    p->timer  = new (A650PlacementTag{}, p->timer_buf)  NativeAdrenoTimer();
 
-    /* 1. Attach A6xx ring (generation=6) BEFORE releasing SQE so CP_RB_BASE/CNTL/RPTR are valid */
+    /* 0. Core Adreno 650 KGSL hw_init register sequence (Linux a6xx_hw_init for A650):
+     *    program UCHE trap/write-thru base (0x1FC00000 matching DeviceInfo), CP ROQ thresholds,
+     *    CP_MEM_POOL_SIZE, RBBM mode/secvid, and GBIF QSB sidebands BEFORE releasing SQE. */
+    static const struct { uint32_t reg; uint32_t val; } kA650HwInit[] = {
+        { 0x0018U, 0x00000044U }, /* RBBM_MODE_CNTL (A650 default) */
+        { 0x3c03U, 0x00001620U }, /* GBIF_QSB_SIDE0 */
+        { 0x3c04U, 0x00100000U }, /* GBIF_QSB_SIDE1 */
+        { 0x3c05U, 0x00001c04U }, /* GBIF_QSB_SIDE2 */
+        { 0x3c06U, 0x00000000U }, /* GBIF_QSB_SIDE3 */
+        { 0x0e09U, 0x1FC00000U }, /* UCHE_TRAP_BASE_LO */
+        { 0x0e0aU, 0x00000000U }, /* UCHE_TRAP_BASE_HI */
+        { 0x0e0bU, 0x1FC00000U }, /* UCHE_WRITE_THRU_BASE_LO */
+        { 0x0e0cU, 0x00000000U }, /* UCHE_WRITE_THRU_BASE_HI */
+        { 0x08c1U, 0x01040100U }, /* CP_ROQ_THRESHOLDS_1 (A650) */
+        { 0x08c2U, 0x01000080U }, /* CP_ROQ_THRESHOLDS_2 (A650) */
+        { 0x08c3U, 0x00000020U }, /* CP_MEM_POOL_SIZE */
+        { 0xf803U, 0x00000000U }, /* RBBM_SECVID_TSB_CNTL */
+    };
+    for (unsigned i = 0U; i < sizeof(kA650HwInit) / sizeof(kA650HwInit[0]); ++i) {
+        if (a650_write32(&p->mmio, kA650HwInit[i].reg, kA650HwInit[i].val)) {
+            a650_cleanup_pipeline(p);
+            return kIOReturnIOError;
+        }
+    }
+    a650_barrier(nullptr);
+
+    /* 1. Attach A6xx ring (generation=6) & CP always-on timer BEFORE releasing SQE */
+    st = p->timer->attach(&p->time_io, NativeAdrenoTimeCp);
+    if (st != kIOReturnSuccess) { a650_cleanup_pipeline(p); return st; }
     st = p->ring->setGeneration(6U);
     if (st != kIOReturnSuccess) { a650_cleanup_pipeline(p); return st; }
     st = p->ring->attach(&p->io, &p->cache, p->virt[1], bufs[1].bytes, bufs[1].iova,
@@ -303,7 +343,7 @@ NativeAdrenoA650StartAndPublish(
     p->info.flags            = NativeAdrenoDeviceClientIova;
     p->info.reserved         = 0U;
 
-    st = native_adreno_publish(vm, p->submit, p->ring, &p->clock, nullptr, &p->info, 32U, 40U);
+    st = native_adreno_publish(vm, p->submit, p->ring, &p->clock, p->timer, &p->info, 32U, 40U);
     if (st != kIOReturnSuccess) { a650_cleanup_pipeline(p); return st; }
 
     p->published = true;

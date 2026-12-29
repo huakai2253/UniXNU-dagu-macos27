@@ -674,12 +674,15 @@ int main() {
     ASSERT_TRUE(dagu_sched_read_die_temp_mc() == 56500, "SM8250 TSENS v2.4 reads 56.5 C");
     ASSERT_TRUE(dagu_gpu_dvfs_update(1060000ULL, 7200U, 8333U, 7200U, DAGU_TEMP_READ_HW) == 670U && soc.gmu_perf_vote == 7U,
                 "120 Hz deadline pressure boosts GPU to 670 MHz (level 7)");
-    /* Inject live TSENS thermal spike to 88.0 C -> GPU automatically caps to 587 MHz (level 6) */
+    /* Inject live TSENS thermal spike to 80.0 C -> level 6 (587 MHz), then 88.0 C -> level 5 (525 MHz) */
+    soc.tsens_deci_c = 800;
+    ASSERT_TRUE(dagu_gpu_dvfs_update(1065000ULL, 7000U, 8333U, 7000U, DAGU_TEMP_READ_HW) == 587U && soc.gmu_perf_vote == 6U,
+                "Live TSENS 80.0 C spike caps GPU to 587 MHz (level 6)");
     soc.tsens_deci_c = 880;
-    ASSERT_TRUE(dagu_gpu_dvfs_update(1070000ULL, 7000U, 8333U, 7000U, DAGU_TEMP_READ_HW) == 587U && soc.gmu_perf_vote == 6U,
-                "Live TSENS 88.0 C spike caps GPU to 587 MHz (level 6)");
+    ASSERT_TRUE(dagu_gpu_dvfs_update(1070000ULL, 7000U, 8333U, 7000U, DAGU_TEMP_READ_HW) == 525U && soc.gmu_perf_vote == 5U,
+                "Live TSENS 88.0 C spike caps GPU to 525 MHz (level 5)");
     soc.tsens_deci_c = 520;
-    uint32_t mhz = 587U;
+    uint32_t mhz = 525U;
     for (uint64_t t = 1400000ULL; t <= 1700000ULL; t += 20000ULL) {
         mhz = dagu_gpu_dvfs_update(t, 800U, 8333U, 1500U, DAGU_TEMP_READ_HW);
     }

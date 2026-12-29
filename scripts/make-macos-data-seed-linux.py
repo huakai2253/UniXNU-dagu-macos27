@@ -33,6 +33,7 @@ import hashlib
 import json
 import os
 import plistlib
+import shutil
 import stat
 import struct
 import subprocess
@@ -313,9 +314,13 @@ def _apply_overlay_dir(
             ("Library/PrivilegedHelperTools/", "usr/local/bin/", "usr/local/libexec/")
         )
         mode = 0o755 if is_exec else 0o644
-        if rel in by_path and by_path[rel].kind == "file":
-            by_path[rel].data = raw
-            by_path[rel].mode = mode
+        if rel in by_path:
+            existing = by_path[rel]
+            if existing.kind == "file":
+                existing.data = raw
+                existing.mode = mode
+            else:
+                raise ValueError(f"Overlay file collides with non-file {existing.kind} at {rel!r}")
         else:
             fnode = FsNode(
                 ino=next_ino, parent_ino=parent.ino, name=name, kind="file",
@@ -370,6 +375,7 @@ def build_fs_tree(skip_setup: bool = True, overlay_dir: Optional[Path] = None) -
         )
         next_ino += 1
         db_dir.children.append(setup_done)
+        by_path["private/var/db/.AppleSetupDone"] = setup_done
         all_nodes.append(setup_done)
 
         # 2. /Library/Managed Preferences/com.apple.SetupAssistant.managed.plist
@@ -381,6 +387,7 @@ def build_fs_tree(skip_setup: bool = True, overlay_dir: Optional[Path] = None) -
         )
         next_ino += 1
         mp_dir.children.append(skip_plist)
+        by_path["Library/Managed Preferences/com.apple.SetupAssistant.managed.plist"] = skip_plist
         all_nodes.append(skip_plist)
 
     if overlay_dir is not None:
@@ -1399,7 +1406,11 @@ def populate_apfs_image(
             struct.pack_into("<Q", nxsb, 0x58, nx_next_oid)
             nxsb[0:8] = fletcher64_bytes(bytes(nxsb[8:]))
             write_block(fd, 0, nxsb)
-            write_block(fd, xp_desc_base + 1, nxsb)
+            # Verify checkpoint descriptor block actually holds NXSB before updating it
+            chk_blk = xp_desc_base + 1
+            if read_block(fd, chk_blk)[32:36] != APFS_NX_MAGIC:
+                raise RuntimeError(f"Expected NXSB at checkpoint block {chk_blk}, refusing to corrupt checkpoint map")
+            write_block(fd, chk_blk, nxsb)
 
         vol_uuid = str(uuid.UUID(bytes=bytes(vsb[240:256]))).upper()
         nx_uuid = str(uuid.UUID(bytes=bytes(nxsb[0x48:0x58]))).upper()

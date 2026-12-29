@@ -33,8 +33,8 @@ from kernel_target import ARCH, TRIPLE, check_object
 
 DEVICE = Path(os.environ["UNIXNU_DEVICE"]).expanduser().resolve() if os.environ.get("UNIXNU_DEVICE") else Path(__file__).resolve().parents[1]
 source = next(
-    (p for p in (ROOT / "scripts/dagu-ufs/NativeUfs.cpp", DEVICE / "scripts/dagu-ufs/NativeUfs.cpp") if p.is_file()),
-    ROOT / "scripts/dagu-ufs/NativeUfs.cpp",
+    (p for p in (DEVICE / "scripts/dagu-ufs/NativeUfs.cpp", ROOT / "scripts/dagu-ufs/NativeUfs.cpp") if p.is_file()),
+    DEVICE / "scripts/dagu-ufs/NativeUfs.cpp",
 )
 if not source.is_file():
     sys.exit(f"build-dagu-ufs: missing {source}")
@@ -184,8 +184,10 @@ if ARCH == "arm64e":
         "                     layout->gptHeaderCrc, layout->gptEntriesCrc, layout->gptEntryCount };\n"
         + old_unverified
     )
-    if old_unverified in ufs_text:
+    if old_unverified in ufs_text and "gStoreGeometry = { true, layout->userdataFirst" not in ufs_text:
         ufs_text = ufs_text.replace(old_unverified, new_unverified, 1)
+    elif "gStoreGeometry = { true, layout->userdataFirst" not in ufs_text:
+        sys.exit("build-dagu-ufs: NativeUfs.cpp startRootUnverified gStoreGeometry anchor drifted; refusing silent skip")
 
     if "native_ufs_store_write_cached" not in ufs_text:
         old_store_write = (
@@ -221,6 +223,8 @@ if ARCH == "arm64e":
         )
         if old_store_write in ufs_text:
             ufs_text = ufs_text.replace(old_store_write, new_store_write, 1)
+        else:
+            sys.exit("build-dagu-ufs: NativeUfs.cpp native_ufs_store_write anchor drifted; refusing silent skip")
 
     if "void boot_progress_poll (void) __attribute__((weak));" in ufs_text:
         ufs_text = ufs_text.replace(
@@ -535,6 +539,8 @@ if ARCH == "arm64e":
     )
     if old_seed in ram_text:
         ram_text = ram_text.replace(old_seed, new_seed, 1)
+    elif "Data volume %s ready after" not in ram_text:
+        sys.exit("build-dagu-ufs: NativeRamBlock.cpp native_ram_block_volume_seed anchor drifted; refusing silent skip")
     ram_cpp = out / "NativeRamBlock.cpp"
     ram_cpp.write_text(ram_text, encoding="utf-8")
 
@@ -562,9 +568,19 @@ else:
     compile_one(source, destination, ufs_flags)
     objects.append(destination)
 
+def archive_objs(dst: Path, objs: list[Path]) -> None:
+    dst.unlink(missing_ok=True)
+    for ar in (["xcrun", "ar"], ["ar"]):
+        try:
+            subprocess.run(ar + ["rcs", str(dst), *[str(o) for o in objs]], check=True)
+            return
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            continue
+    sys.exit("build-dagu-ufs: no usable ar tool found")
+
+
 archive = out / "libDaguUfs.a"
-archive.unlink(missing_ok=True)
-subprocess.run(["xcrun", "ar", "rcs", str(archive), *[str(o) for o in objects]], check=True)
+archive_objs(archive, objects)
 
 compat_dir = ROOT / "build/sheng-ufs"
 compat_dir.mkdir(parents=True, exist_ok=True)
@@ -589,7 +605,7 @@ pmgr_src.write_text(
     '__attribute__((weak, visibility("hidden"))) void boot_progress_poll(void) {}\n'
     '__attribute__((weak, visibility("hidden"))) void boot_progress_stage(const char *msg) { (void)msg; }\n'
     '__attribute__((weak, visibility("hidden"))) int boot_log_export_put(uint32_t generation, uint32_t total, uint32_t offset, const void *data, uint32_t size) {\n'
-    '    (void)generation; (void)total; (void)offset; (void)data; (void)size; return 0;\n'
+    '    (void)generation; (void)total; (void)offset; (void)data; (void)size; return -1;\n'
     '}\n'
     '__attribute__((weak, visibility("hidden"))) int native_ioa2_audio_publish(void) { return 0; }\n'
     '__attribute__((weak, visibility("hidden"))) int native_pm_power_source_update(uint8_t soc_pct, uint16_t voltage_mv, int32_t current_ma,\n'
@@ -598,7 +614,6 @@ pmgr_src.write_text(
     '    (void)soc_pct; (void)voltage_mv; (void)current_ma; (void)rem_mah; (void)full_mah; (void)temp_mc; (void)is_charging; return 0;\n'
     '}\n'
     '__attribute__((weak, visibility("hidden"))) int native_hid_publish_report(const uint8_t *report, size_t len) { (void)report; (void)len; return 0; }\n'
-    '__attribute__((weak, visibility("hidden"))) uint32_t avenrun[3] = { 0U, 0U, 0U };\n'
     '__attribute__((weak, visibility("hidden"))) void (*arm64_platform_sleep_hook)(int) = nullptr;\n'
     '__attribute__((weak, visibility("hidden"))) int (*arm64_platform_idle_enter_hook)(void *, int, int (*)(void)) = nullptr;\n'
     '__attribute__((weak, visibility("hidden"))) void (*arm64_platform_idle_resume_hook)(void *) = nullptr;\n'
@@ -616,7 +631,6 @@ pmgr_src.write_text(
 pmgr_obj = out / "DaguPmgrAnchor.o"
 compile_one(pmgr_src, pmgr_obj, [])
 pmgr_archive = pmgr_dir / "libShengPlatformPower.a"
-pmgr_archive.unlink(missing_ok=True)
-subprocess.run(["xcrun", "ar", "rcs", str(pmgr_archive), str(pmgr_obj)], check=True)
+archive_objs(pmgr_archive, [pmgr_obj])
 
 print(f"PASS: DaguUfs -Werror build ({len(objects)} objects) and {TRIPLE} audit ({archive})")

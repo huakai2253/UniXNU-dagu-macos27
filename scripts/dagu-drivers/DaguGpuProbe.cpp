@@ -208,6 +208,13 @@ dagu_gpu_release_tracked_mappings(void)
             g_dagu_gpu_mappings[i].desc = nullptr;
         }
     }
+    if (g_dagu_gpu_mapping_count > 0U) {
+        g_dagu_gpu_dma.icache.cpu = nullptr;
+        g_dagu_gpu_dma.dummy.cpu  = nullptr;
+        g_dagu_gpu_dma.log.cpu    = nullptr;
+        g_dagu_gpu_dma.hfi.cpu    = nullptr;
+        g_dagu_gpu_dma_registered = 0;
+    }
     g_dagu_gpu_mapping_count = 0U;
 }
 
@@ -281,14 +288,18 @@ dagu_sched_init_all(void)
 void
 dagu_sched_set_low_power_mode(int lpm)
 {
+    dagu_sched_lock_acquire();
     g_dagu_gpu_dvfs.low_power_mode = lpm ? 1U : 0U;
     g_dagu_cpu_sched.low_power_mode = lpm ? 1U : 0U;
+    dagu_sched_lock_release();
 }
 
 void
 dagu_sched_set_background_only(int bg_only)
 {
+    dagu_sched_lock_acquire();
     g_dagu_cpu_sched.background_only = bg_only ? 1U : 0U;
+    dagu_sched_lock_release();
 }
 
 uint32_t
@@ -367,8 +378,8 @@ dagu_gpu_actuate_gx_collapse(void)
     if (!g_dagu_gpu_hw_live) return;
     const dagu_mmio_ops_t *mmio = dagu_board_get_mmio_ops();
     if (g_dagu_gmu_hfi_online && mmio && mmio->write32) {
-        /* Release OOB_GPU_SET via Adreno 650 GMU_HOST2GMU_INTR_SET (0x5194*4, bit 22 = OOB_GPU_CLEAR) */
-        mmio->write32(mmio->ctx, DAGU_GPU_GMU_BASE + (0x5194U * 4ULL), (1U << 22));
+        /* Release OOB_GPU_SET via Adreno 650 NEW OOB layout: GMU_HOST2GMU_INTR_SET (0x5194*4, bit 31 = OOB_GPU_SET_CLEAR_NEW) */
+        mmio->write32(mmio->ctx, DAGU_GPU_GMU_BASE + (0x5194U * 4ULL), (1U << 31));
         g_dagu_hw_gpu_votes++;
     } else if (mmio && mmio->write32) {
         mmio->write32(mmio->ctx, DAGU_GPU_GMU_BASE + (0x51CCU * 4ULL), 0U);
@@ -379,15 +390,20 @@ dagu_gpu_actuate_gx_collapse(void)
 void
 dagu_sched_notify_input(uint64_t now_us)
 {
+    uint8_t actuate_level = 0U;
     dagu_sched_lock_acquire();
     uint8_t prev = g_dagu_gpu_dvfs.perf_index;
     uint8_t prev_gx = g_dagu_gpu_dvfs.gx_collapsed;
     dagu_gpu_dvfs_notify_input(&g_dagu_gpu_dvfs, now_us);
     dagu_cpu_sched_notify_input(&g_dagu_cpu_sched, now_us);
     if (g_dagu_gpu_dvfs.perf_index != prev || (prev_gx && !g_dagu_gpu_dvfs.gx_collapsed)) {
-        dagu_gpu_actuate_perf_level(g_dagu_gpu_dvfs.perf_index);
+        actuate_level = g_dagu_gpu_dvfs.perf_index;
     }
     dagu_sched_lock_release();
+    /* Never hold raw spinlock across GMU HFI polls or MMIO window mapping */
+    if (actuate_level != 0U) {
+        dagu_gpu_actuate_perf_level(actuate_level);
+    }
 }
 
 int32_t
@@ -407,17 +423,25 @@ dagu_gpu_dvfs_update(uint64_t now_us, uint32_t busy_us, uint32_t window_us,
                      uint32_t last_frame_us, int32_t temp_mc)
 {
     int32_t eff_temp = (temp_mc == DAGU_TEMP_READ_HW) ? dagu_sched_read_die_temp_mc() : temp_mc;
+    int do_collapse = 0;
+    uint8_t actuate_level = 0U;
     dagu_sched_lock_acquire();
     uint8_t prev = g_dagu_gpu_dvfs.perf_index;
     uint8_t prev_gx = g_dagu_gpu_dvfs.gx_collapsed;
     uint8_t next = dagu_gpu_dvfs_tick(&g_dagu_gpu_dvfs, now_us, busy_us, window_us, last_frame_us, eff_temp);
     if (!prev_gx && g_dagu_gpu_dvfs.gx_collapsed) {
-        dagu_gpu_actuate_gx_collapse();
+        do_collapse = 1;
     } else if (next != prev || (prev_gx && !g_dagu_gpu_dvfs.gx_collapsed)) {
-        dagu_gpu_actuate_perf_level(next);
+        actuate_level = next;
     }
     uint32_t mhz = g_dagu_gpu_dvfs.current_freq_mhz;
     dagu_sched_lock_release();
+    /* Perform GMU/MMIO actuation outside spinlock */
+    if (do_collapse) {
+        dagu_gpu_actuate_gx_collapse();
+    } else if (actuate_level != 0U) {
+        dagu_gpu_actuate_perf_level(actuate_level);
+    }
     return mhz;
 }
 
@@ -427,24 +451,24 @@ dagu_cpu_sched_update(uint64_t now_us, uint32_t silver_u, uint32_t gold_u,
                       uint32_t *silver_mhz, uint32_t *gold_mhz, uint32_t *prime_mhz)
 {
     int32_t eff_temp = (temp_mc == DAGU_TEMP_READ_HW) ? dagu_sched_read_die_temp_mc() : temp_mc;
+    dagu_cpu_sched_t snap = {};
     dagu_sched_lock_acquire();
     dagu_cpu_sched_tick(&g_dagu_cpu_sched, now_us, silver_u, gold_u, prime_u, eff_temp);
+    snap = g_dagu_cpu_sched;
+    dagu_sched_lock_release();
+    /* Perform EPSS MMIO writes outside spinlock (avoid nesting MMIO window map under spinlock) */
     if (g_dagu_cpu_hw_live) {
         uint32_t prev_writes = g_dagu_epss_cache.perf_state_writes;
         if (dagu_cpu_sched_apply_hw_cached(dagu_board_get_mmio_ops(), &g_dagu_epss_cache,
-                                           &g_dagu_cpu_sched, nullptr, nullptr, nullptr) == 0) {
+                                           &snap, nullptr, nullptr, nullptr) == 0) {
             if (g_dagu_epss_cache.perf_state_writes > prev_writes) {
-                g_dagu_hw_cpu_writes++;
+                __atomic_fetch_add(&g_dagu_hw_cpu_writes, 1U, __ATOMIC_RELAXED);
             }
         }
     }
-    uint32_t s = g_dagu_cpu_sched.silver_mhz;
-    uint32_t g = g_dagu_cpu_sched.gold_mhz;
-    uint32_t p = g_dagu_cpu_sched.prime_mhz;
-    dagu_sched_lock_release();
-    if (silver_mhz) *silver_mhz = s;
-    if (gold_mhz)   *gold_mhz   = g;
-    if (prime_mhz)  *prime_mhz  = p;
+    if (silver_mhz) *silver_mhz = snap.silver_mhz;
+    if (gold_mhz)   *gold_mhz   = snap.gold_mhz;
+    if (prime_mhz)  *prime_mhz  = snap.prime_mhz;
 }
 
 uint32_t dagu_gpu_dvfs_current_mhz(void)       { return g_dagu_gpu_dvfs.current_freq_mhz; }
@@ -534,11 +558,20 @@ dagu_gpu_cb_gmu_smmu(void *vctx, const uint32_t *sids, size_t count)
         if (!g_dagu_gpu_dma_registered && &NativeAdrenoGmuContextPayloads != nullptr) {
             DaguNativeGmuPayload p[5] = {};
             if (NativeAdrenoGmuContextPayloads(p) == 0) {
-                g_dagu_gpu_dma.icache = { dagu_gpu_map_phys_nc(p[0].physical, p[0].bytes), static_cast<size_t>(p[0].bytes), p[0].iova };
-                g_dagu_gpu_dma.dummy  = { dagu_gpu_map_phys_nc(p[1].physical, p[1].bytes), static_cast<size_t>(p[1].bytes), p[1].iova };
-                g_dagu_gpu_dma.log    = { dagu_gpu_map_phys_nc(p[3].physical, p[3].bytes), static_cast<size_t>(p[3].bytes), p[3].iova };
-                g_dagu_gpu_dma.hfi    = { dagu_gpu_map_phys_nc(p[4].physical, p[4].bytes), static_cast<size_t>(p[4].bytes), p[4].iova };
-                g_dagu_gpu_dma_registered = 1;
+                volatile uint32_t *ic = dagu_gpu_map_phys_nc(p[0].physical, p[0].bytes);
+                volatile uint32_t *dm = dagu_gpu_map_phys_nc(p[1].physical, p[1].bytes);
+                volatile uint32_t *lg = dagu_gpu_map_phys_nc(p[3].physical, p[3].bytes);
+                volatile uint32_t *hf = dagu_gpu_map_phys_nc(p[4].physical, p[4].bytes);
+                if (ic && dm && lg && hf) {
+                    g_dagu_gpu_dma.icache = { ic, static_cast<size_t>(p[0].bytes), p[0].iova };
+                    g_dagu_gpu_dma.dummy  = { dm, static_cast<size_t>(p[1].bytes), p[1].iova };
+                    g_dagu_gpu_dma.log    = { lg, static_cast<size_t>(p[3].bytes), p[3].iova };
+                    g_dagu_gpu_dma.hfi    = { hf, static_cast<size_t>(p[4].bytes), p[4].iova };
+                    g_dagu_gpu_dma_registered = 1;
+                } else {
+                    dagu_gpu_release_tracked_mappings();
+                    return -3;
+                }
             }
         }
     }

@@ -449,6 +449,11 @@ def main() -> int:
     metal_mod = load_module("build_macos27_metal_addon", ROOT / "scripts/build-macos27-metal-addon.py")
     seed_mod = load_module("make_macos_data_seed_linux", ROOT / "scripts/make-macos-data-seed-linux.py")
 
+    if args.merge_addon is not None and not args.merge_addon.is_file():
+        raise SystemExit(f"Missing --merge-addon file: {args.merge_addon}")
+    if args.merge_trustcache is not None and not args.merge_trustcache.is_file():
+        raise SystemExit(f"Missing --merge-trustcache file: {args.merge_trustcache}")
+
     manifest = stage_overlay(
         args.overlay_dir,
         args.bt_bundle,
@@ -461,10 +466,12 @@ def main() -> int:
         build_info = build_and_test_host(args.host_bin_dir, args.overlay_dir)
     else:
         build_info = build_macos_arm64e(args.overlay_dir, args.cross_clang, args.sdk, args.trust_out)
-        if args.merge_trustcache and args.merge_trustcache.is_file():
+        if args.merge_trustcache is not None:
             extra_cdhashes = [v["cdhash"] for v in build_info.values() if isinstance(v, dict) and v.get("cdhash")]
             if extra_cdhashes:
-                metal_mod.build_trustcache(args.merge_trustcache, extra_cdhashes, args.merge_trustcache)
+                tmp_tc = args.merge_trustcache.with_name(args.merge_trustcache.name + ".tmp")
+                metal_mod.build_trustcache(args.merge_trustcache, extra_cdhashes, tmp_tc)
+                tmp_tc.replace(args.merge_trustcache)
 
     pack_info = pack_and_verify_overlay_addon(
         args.overlay_dir, args.addon_out, metal_mod, seed_mod,

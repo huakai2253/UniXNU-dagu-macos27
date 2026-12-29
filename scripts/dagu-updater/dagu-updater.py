@@ -367,10 +367,21 @@ def verify_update(
     return manifest, blobs
 
 
-def apply_update(bundle_path: Path, esp_dir: Path, pubkey: Path | None = None) -> dict:
+def apply_update(bundle_path: Path, esp_dir: Path, pubkey: Path | None = None, *, allow_downgrade: bool = False) -> dict:
     manifest, blobs = verify_update(bundle_path, pubkey=pubkey)
     rev = int(manifest["revision"])
     st = load_guard(esp_dir)
+    # Anti-brick A/B isolation: never overwrite the only known-good backup slot while a trial
+    # update is still pending confirmation (`last_boot_healthy != 1` or `pending_slot != 0xFF`).
+    if st["last_boot_healthy"] != 1 or st["pending_slot"] != 0xFF:
+        raise RuntimeError(
+            "Refusing update while an unconfirmed trial slot is active/pending "
+            f"(active_slot={st['active_slot']}, pending_slot={st['pending_slot']}, last_boot_healthy={st['last_boot_healthy']}); "
+            "reboot and confirm healthy or roll back first."
+        )
+    cur_rev = int(st["slot_a_rev"] if st["active_slot"] == 0 else st["slot_b_rev"])
+    if not allow_downgrade and cur_rev > 0 and rev <= cur_rev:
+        raise ValueError(f"Refusing downgrade/replay: bundle revision {rev} <= active revision {cur_rev}")
     target_slot = 1 if st["active_slot"] == 0 else 0
     slot_name = "slot_b" if target_slot == 1 else "slot_a"
     slots_root = esp_dir / "EFI/DAGU/slots"

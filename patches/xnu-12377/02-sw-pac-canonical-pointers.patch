@@ -46,7 +46,7 @@ diff --git a/osfmk/vm/vm_shared_region.c b/osfmk/vm/vm_shared_region.c
  				}
 +#if defined(HAS_SW_PAC) && HAS_SW_PAC
 +				if (si->si_ptrauth && !arm_user_jop_disabled() && &pipa_swpac_sign_user_ptr != NULL) {
-+					uint32_t sw_key = keyIsData ? 2U : 0U; /* SWPAC_KEY_DA : SWPAC_KEY_IA */
++					uint32_t sw_key = ((uint32_t)key) & 3U; /* ptrauth_key_asia(0)..asdb(3) == SWPAC_KEY_IA..DB */
 +					value = pipa_swpac_sign_user_ptr(value, sw_key, discriminator);
 +				}
 +				memcpy(rebaseLocation, &value, sizeof(value));

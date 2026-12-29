@@ -336,8 +336,21 @@ def extract_partition(
             f"Partition {part.name} SHA-256 mismatch: got {digest.hex()}, "
             f"expected {part.new_hash.hex()}"
         )
-    out_path.write_bytes(buf)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = out_path.with_name(out_path.name + ".tmp")
+    tmp_path.write_bytes(buf)
+    tmp_path.replace(out_path)
     return digest.hex()
+
+
+def _board_pinned_sha256(part_name: str) -> str:
+    """Return pinned SHA-256 from board.toml [firmware.image] for known partitions (xbl/abl), or ''."""
+    board_toml = Path(__file__).resolve().parents[1] / "board.toml"
+    if not board_toml.is_file():
+        return ""
+    import re
+    m = re.search(rf'^{re.escape(part_name)}_sha256\s*=\s*"([0-9a-fA-F]{{64}})"', board_toml.read_text(encoding="utf-8"), re.M)
+    return m.group(1).lower() if m else ""
 
 
 def main() -> int:
@@ -373,6 +386,11 @@ def main() -> int:
             raise SystemExit(f"FAIL: unsafe partition name '{name}'")
         if name not in parts:
             raise SystemExit(f"FAIL: partition '{name}' not found in payload.bin (use --list)")
+        pinned = _board_pinned_sha256(name)
+        if pinned and parts[name].new_hash and parts[name].new_hash.hex().lower() != pinned:
+            raise SystemExit(
+                f"FAIL: remote manifest {name} sha256 ({parts[name].new_hash.hex()}) != board.toml pinned ({pinned})"
+            )
         p = parts[name]
         ext = ".elf" if name in ("xbl", "abl", "tz", "hyp", "aop", "devcfg", "keymaster", "uefisecapp", "xbl_config") else ".img"
         out_path = out_dir / f"{name}{ext}"

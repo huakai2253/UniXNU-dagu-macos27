@@ -231,6 +231,7 @@ dagu_geni_uart_configure(const dagu_mmio_ops_t *mmio, uint64_t se_base, uint32_t
     mmio->write32(mmio->ctx, se_base + GENI_UART_TX_TRANS_CFG, 0U);    /* HW CTS enabled */
     mmio->write32(mmio->ctx, se_base + GENI_UART_RX_TRANS_CFG, 0U);
     mmio->write32(mmio->ctx, se_base + GENI_UART_MANUAL_RFR, 0U);      /* HW RFR active */
+    mmio->write32(mmio->ctx, se_base + GENI_UART_RX_STALE_CNT, 0x16U * 16U); /* flush partial (<4B) frames */
     /* Encode clock divider for 115200 vs 3000000 bps in BOTH TX (M) and RX (S) clock registers */
     uint32_t div = (baudrate >= 3000000U) ? 1U : 26U;
     uint32_t clk_cfg = (div << 4) | 1U;
@@ -246,7 +247,7 @@ dagu_geni_uart_configure(const dagu_mmio_ops_t *mmio, uint64_t se_base, uint32_t
 static inline int
 dagu_geni_uart_tx(const dagu_mmio_ops_t *mmio, uint64_t se_base, const uint8_t *buf, size_t len)
 {
-    if (!mmio || !mmio->read32 || !mmio->write32 || !buf || len == 0U) return -1;
+    if (!mmio || !mmio->read32 || !mmio->write32 || !buf || len == 0U || len > GENI_MAX_TRANS_LEN) return -1;
     mmio->write32(mmio->ctx, se_base + GENI_REG_M_IRQ_CLEAR, 0xFFFFFFFFU);
     mmio->write32(mmio->ctx, se_base + GENI_UART_TX_TRANS_LEN, (uint32_t)len);
     mmio->write32(mmio->ctx, se_base + GENI_REG_M_CMD0, (GENI_UART_OP_START_TX << GENI_M_OPCODE_SHIFT));
@@ -266,6 +267,7 @@ dagu_geni_uart_tx(const dagu_mmio_ops_t *mmio, uint64_t se_base, const uint8_t *
         }
         if (mmio->delay_us) mmio->delay_us(mmio->ctx, 5U);
     }
+    dagu_geni_abort_master(mmio, se_base);
     return -3;
 }
 
@@ -279,20 +281,27 @@ dagu_geni_uart_rx(const dagu_mmio_ops_t *mmio, uint64_t se_base, uint8_t *buf, s
         mmio->write32(mmio->ctx, se_base + GENI_REG_S_CMD0, (GENI_UART_OP_START_READ << GENI_S_OPCODE_SHIFT));
     }
     size_t got = 0U;
-    for (uint32_t iter = 0; iter < 500U && got == 0U; iter++) {
+    uint32_t idle_after_data = 0U;
+    for (uint32_t iter = 0; iter < 500U && got < max_len; iter++) {
         uint32_t st = mmio->read32(mmio->ctx, se_base + GENI_REG_RX_FIFO_STATUS);
         uint32_t wc = st & GENI_RX_FIFO_WC_MASK;
         uint32_t lf = (st & GENI_RX_LAST_BIT) ? 1U : 0U;
         uint32_t lv = (st >> GENI_RX_LAST_VALID_SHIFT) & GENI_RX_LAST_VALID_MASK;
-        while (wc > 0U && got < max_len) {
-            uint32_t w = mmio->read32(mmio->ctx, se_base + GENI_REG_RX_FIFO);
-            size_t take = (wc == 1U && lf && lv > 0U && lv < 4U) ? (size_t)lv : 4U;
-            if (take > max_len - got) take = max_len - got;
-            dagu_geni_unpack_le32(w, buf + got, take);
-            got += take;
-            wc--;
+        if (wc > 0U) {
+            idle_after_data = 0U;
+            while (wc > 0U && got < max_len) {
+                uint32_t w = mmio->read32(mmio->ctx, se_base + GENI_REG_RX_FIFO);
+                size_t take = (wc == 1U && lf && lv > 0U && lv < 4U) ? (size_t)lv : 4U;
+                if (take > max_len - got) take = max_len - got;
+                dagu_geni_unpack_le32(w, buf + got, take);
+                got += take;
+                wc--;
+            }
+            if (lf && got > 0U) break; /* GENI stale/last marker indicates end of UART burst */
+        } else if (got > 0U) {
+            if (++idle_after_data >= 20U) break; /* ~200 us inter-byte gap -> burst complete */
         }
-        if (got == 0U && mmio->delay_us) mmio->delay_us(mmio->ctx, 10U);
+        if (got < max_len && mmio->delay_us) mmio->delay_us(mmio->ctx, 10U);
     }
     *got_out = got;
     return got > 0U ? 0 : -2;

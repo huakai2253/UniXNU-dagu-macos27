@@ -223,6 +223,10 @@ static NativeAdrenoClientRecord *clientRecord(const char *name)
     }
     return nullptr;
 }
+static bool isRenderServerName(const char *name, size_t cap) {
+    return !strncmp(name, "WindowServer", cap) || !strncmp(name, "backboardd", cap);
+}
+
 bool AGXDeviceUserClient::mount(bool kernel)
 {
     proc_selfname(name_,sizeof name_);
@@ -234,7 +238,7 @@ bool AGXDeviceUserClient::mount(bool kernel)
     unsigned slot=NativeAdrenoMaxClients;
     if(kernel)slot=g.kernel_client?NativeAdrenoMaxClients:0;
     else {
-        if(!strncmp(name_,"backboardd",sizeof name_) && !g.slots[0])slot=0;
+        if(isRenderServerName(name_,sizeof name_) && !g.slots[0])slot=0;
         for(unsigned i=1;slot==NativeAdrenoMaxClients && i<NativeAdrenoMaxClients;++i)if(!g.slots[i])slot=i;
     }
     const IOReturn opened=slot<NativeAdrenoMaxClients?core->open(NativeAdrenoAbiVersion,g.vm,g.submit,g.ring,g.input_bits,g.output_bits):kIOReturnNoSpace;
@@ -255,7 +259,7 @@ bool AGXDeviceUserClient::mount(bool kernel)
         }
     }
     /* The mailbox page and its poller serve the render server's connection only. */
-    if(ok && !kernel && slot==0 && !strncmp(name_,"backboardd",sizeof name_)) {
+    if(ok && !kernel && slot==0 && isRenderServerName(name_,sizeof name_)) {
         if(!gMailbox) {
             gMailbox=IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task,kIODirectionInOut,4096,4096);
             if(gMailbox) {gMailboxWords=static_cast<volatile uint32_t *>(gMailbox->getBytesNoCopy());memset(const_cast<uint32_t *>(gMailboxWords),0,4096);}
@@ -469,7 +473,7 @@ IOReturn AGXDeviceUserClient::run(uint32_t method,const void *input,size_t input
         Piece piece{};
         if(input && input_size>=sizeof(piece))memcpy(&piece,input,sizeof(piece));
         const bool valid=!output_size && input && input_size>=sizeof(piece) && piece.bytes && piece.bytes<=NativeAdrenoExportMaxPiece &&
-            input_size==sizeof(piece)+piece.bytes && !strncmp(caller,"backboardd",sizeof caller);
+            input_size==sizeof(piece)+piece.bytes && isRenderServerName(caller,sizeof caller);
         const int stored=valid && boot_log_export_put?boot_log_export_put(piece.generation,piece.total,piece.offset,
             static_cast<const uint8_t *>(input)+sizeof(piece),piece.bytes):-1;
         if(stored) {native_adreno_export_stats[1]=native_adreno_export_stats[1]+1;return kIOReturnBadArgument;}
@@ -478,16 +482,32 @@ IOReturn AGXDeviceUserClient::run(uint32_t method,const void *input,size_t input
         return kIOReturnSuccess;
     }
     if(method==NativeAdrenoMethodBoCpuUnmap && input && input_size==sizeof(NativeAdrenoAbiBoCpuUnmap)) {
-        /* The view is shared by every CPU mapping of the BO, and dropViews removes all of them. A BO mapped twice (the view cache served 207
-         * second requests in int-177) lost both mappings at the first unmap, and the other holder's next store hit an unmapped page: the
-         * render server's crash in the command stream writes of vkCmdCopyBuffer. Only the last lease takes the view down; the earlier
-         * ones leave their mapping until it, or the client unmaps it itself (IOConnectUnmapMemory64 works on the cached view). */
+        /* Validate handle/token/reserved and decrement lease inside core_->cpuUnmap() FIRST,
+         * then atomically detach the cached view under g.lock only when leases reach 0.
+         * Eliminates both invalid-request view destruction and BoCpuMap/BoCpuUnmap TOCTOU races. */
         const uint32_t token=static_cast<const NativeAdrenoAbiBoCpuUnmap *>(input)->token;
-        IOLockLock(g.lock);
-        const uint32_t leases=live_?core_->mappingLeases(token):0;
-        IOLockUnlock(g.lock);
-        if(leases>1)native_adreno_view_kept=native_adreno_view_kept+1;
-        else dropViews(token);
+        const IOReturn status=runCore(this,method,input,input_size,output,output_size);
+        if(status==kIOReturnSuccess) {
+            IOMemoryDescriptor *view=nullptr;
+            IOLockLock(g.lock);
+            const uint32_t leases=live_?core_->mappingLeases(token):0;
+            if(leases==0) {
+                View *v=viewSlot(token);
+                if(v && v->descriptor && v->token==token) {
+                    view=v->descriptor;
+                    v->descriptor=nullptr;
+                    v->token=0;
+                }
+            }
+            IOLockUnlock(g.lock);
+            if(leases>0) {
+                native_adreno_view_kept=native_adreno_view_kept+1;
+            } else if(view) {
+                while(removeMappingForDescriptor(view))native_adreno_metal_diag.forced_unmaps=native_adreno_metal_diag.forced_unmaps+1;
+                view->release();
+            }
+        }
+        return status;
     }
     if(method==NativeAdrenoMethodBoImport) {
         /* The pages belong to the task making this call (an external method runs in the caller's context). */
@@ -670,6 +690,7 @@ extern "C" IOReturn native_adreno_new_user_client(IOService *provider,task_t own
     /* Only the Adreno plugin's open (type NativeAdrenoPluginOpenType) is served. The original IOGPU library opens the accelerator with type 1
      * (and an API value in the upper bits) for an IOGPUDeviceUserClient, which this driver is not; refuse it cleanly. */
     if(type!=NativeAdrenoPluginOpenType) {
+        if(provider && attach_state==1) { connection->stop(provider); connection->detach(provider); }
         connection->release();
         native_adreno_metal_diag.foreign_opens=native_adreno_metal_diag.foreign_opens+1;
         native_adreno_metal_diag.foreign_type=type;
@@ -689,7 +710,7 @@ extern "C" IOReturn native_adreno_new_user_client(IOService *provider,task_t own
     }
     /* limit caps the connections granted to each process name, so one process that crashes on every launch cannot loop forever, and cannot use
      * up the others' opens; a process other than the render server gets at most eight per boot. */
-    const unsigned cap=strncmp(opener,"backboardd",sizeof opener)?(limit && limit<8?limit:8):limit;
+    const unsigned cap=!isRenderServerName(opener,sizeof opener)?(limit && limit<8?limit:8):limit;
     IOLockLock(g.lock);
     NativeAdrenoClientRecord *record=kernel?nullptr:clientRecord(opener);
     const bool capped=cap && record && record->opens>=cap;
@@ -698,6 +719,7 @@ extern "C" IOReturn native_adreno_new_user_client(IOService *provider,task_t own
     if(capped)refusal=kIOReturnBusy;
     else if(!connection->mount(kernel))refusal=kIOReturnBusy;   /* every slot taken */
     if(refusal) {
+        if(provider && attach_state==1) { connection->stop(provider); connection->detach(provider); }
         connection->release();
         native_adreno_metal_diag.busy=native_adreno_metal_diag.busy+1;
         IOLockLock(g.lock);

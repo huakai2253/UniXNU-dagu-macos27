@@ -1104,6 +1104,8 @@ def rewrite_macho_file(
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(out_bytes)
+            src_mode = src.stat().st_mode & 0o7777
+            os.chmod(tmp_name, src_mode)
             os.replace(tmp_name, target)
         except Exception:
             if os.path.exists(tmp_name):

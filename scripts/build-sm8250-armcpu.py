@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause-Patent
-"""Compile ArmCpu with dynamic GICD_TYPER SPI-IPI base for SM8250 (960 INTIDs -> base 952).
+"""Compile ArmCpu with dynamic GICD_TYPER SPI-IPI base for SM8250 (960 INTIDs -> 16-slot base 944).
 
-Upstream UniXNU drivers/ArmCpu/ArmCpu.cpp hardcodes kIpiSpiBase = 1008 (valid on
+Upstream UniXNU drivers/ArmCpu/ArmCpu.cpp hardcodes kIpiSpiBase = 1004/1008 (valid on
 1020-INTID GICv3 distributors such as SM8550, out of range on SM8250's 960-INTID
 GICv3, causing armcpu-spi-ipi=1 to deliver 0 IPIs). Stages ArmCpu.cpp with dynamic
-armcpu_spi_ipi_base = min(1008, capped_interrupts - 8) (= 952 on SM8250).
+armcpu_spi_ipi_base = ((capped & ~31U) - 16U) (= 944 on SM8250, 1004 on SM8550).
 
 Adapted from 7HE-W0R1D/UniXNU-pipa-macos27 for Xiaomi Pad 5 Pro 12.4 (dagu, SM8250-AC).
 """
@@ -105,5 +105,12 @@ if result.returncode:
 check_object(destination.read_bytes(), "ArmCpu")
 archive = out / "libArmCpu.a"
 archive.unlink(missing_ok=True)
-subprocess.run(["xcrun", "ar", "rcs", str(archive), str(destination)], check=True)
-print(f"PASS: ArmCpu (SM8250 dynamic GICD SPI-IPI base 952) -Werror build and {TRIPLE} audit")
+for ar in (["xcrun", "ar"], ["ar"]):
+    try:
+        subprocess.run(ar + ["rcs", str(archive), str(destination)], check=True)
+        break
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        continue
+else:
+    raise SystemExit("build-sm8250-armcpu: no usable ar tool found")
+print(f"PASS: ArmCpu (SM8250 dynamic 16-slot GICD SPI-IPI base 944) -Werror build and {TRIPLE} audit")

@@ -41,7 +41,7 @@ function Test-IsAdmin {
 }
 
 function Get-FeatureState([string]$Name) {
-    $f = Get-WmiObject -Class Win32_OptionalFeature -Filter "Name='$Name'" -ErrorAction SilentlyContinue
+    $f = Get-CimInstance -ClassName Win32_OptionalFeature -Filter "Name='$Name'" -ErrorAction SilentlyContinue
     if ($null -eq $f) { return -1 }
     return [int]$f.InstallState  # 1 = Enabled, 2 = Disabled
 }
@@ -54,10 +54,10 @@ function Test-VirtualizationReady {
 
 function Write-WslConfig {
     $cfgPath = Join-Path $env:USERPROFILE ".wslconfig"
-    if (Test-Path $cfgPath) {
-        $bakPath = "$cfgPath.bak"
+    $bakPath = "$cfgPath.bak"
+    if ((Test-Path $cfgPath) -and -not (Test-Path $bakPath)) {
         Copy-Item -Path $cfgPath -Destination $bakPath -Force
-        Write-Host "[INFO] Backed up existing $cfgPath to $bakPath" -ForegroundColor Yellow
+        Write-Host "[INFO] Backed up original $cfgPath to $bakPath" -ForegroundColor Yellow
     }
     $swapEsc = ($WslRoot.TrimEnd('\') + "\swap.vhdx").Replace('\', '\\')
     $content = @"
@@ -122,6 +122,7 @@ if ($Phase -eq "1") {
         }
     } else {
         wsl.exe --install --no-distribution
+        if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { throw "wsl --install failed ($LASTEXITCODE)" }
     }
 
     Write-Host ""
@@ -151,9 +152,11 @@ New-Item -ItemType Directory -Force -Path $CacheDir, $DistroDir | Out-Null
 Write-WslConfig
 
 if (-not (Test-Path $RootfsTar)) {
+    $partTar = "$RootfsTar.part"
     Write-Host "[1/5] Downloading Ubuntu 24.04 LTS WSL rootfs to $RootfsTar ..." -ForegroundColor Cyan
-    curl.exe -fL --retry 3 -C - -o $RootfsTar "https://cloud-images.ubuntu.com/wsl/releases/24.04/current/ubuntu-noble-wsl-amd64-24.04lts.rootfs.tar.gz"
+    curl.exe -fL --retry 3 -C - -o $partTar "https://cloud-images.ubuntu.com/wsl/releases/24.04/current/ubuntu-noble-wsl-amd64-24.04lts.rootfs.tar.gz"
     if ($LASTEXITCODE -ne 0) { throw "Failed to download Ubuntu 24.04 rootfs" }
+    Move-Item -Path $partTar -Destination $RootfsTar -Force
 }
 if ($RootfsSha256) {
     $gotHash = (Get-FileHash -Path $RootfsTar -Algorithm SHA256).Hash.ToLower()
@@ -164,6 +167,7 @@ if ($RootfsSha256) {
 }
 
 wsl.exe --set-default-version 2 | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "wsl --set-default-version 2 failed ($LASTEXITCODE)" }
 
 $existing = (wsl.exe -l -q 2>$null) -replace "`0", ""
 if ($existing -notcontains $DistroName) {
@@ -174,6 +178,7 @@ if ($existing -notcontains $DistroName) {
     Write-Host "[2/5] Distro $DistroName already exists on WSL2." -ForegroundColor Green
 }
 wsl.exe --set-default $DistroName | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "wsl --set-default $DistroName failed ($LASTEXITCODE)" }
 
 $wslRepoPath = "/mnt/" + $RepoRoot.Substring(0, 1).ToLower() + $RepoRoot.Substring(2).Replace('\', '/')
 $wslRepoQuoted = "'" + $wslRepoPath.Replace("'", "'`"'`"'") + "'"

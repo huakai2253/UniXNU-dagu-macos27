@@ -3,9 +3,8 @@
 /*
  * dagu board device tree (format 2: device:dts/dagu.dts).
  *
- * Shared SM8250 / SM8250-AC resources come from the SoC feed
- * dts/sm8250.dtsi (include_dirs = ["soc:dts"]), pinned in feeds.toml
- * to FFT-infra/UniXNU-sm8250-common 166235ec2480ff0992627b7aafa15c65ce6b4efa.
+ * Shared SM8250 / SM8250-AC resources come from the local SoC feed
+ * socs/sm8250/dts/sm8250.dtsi (include_dirs = ["soc:dts"], feeds.toml local = "socs/sm8250").
  * That DTSI documents register ranges from torvalds/linux sm8250.dtsi
  * at 5b0764a53235d3c77e1ed674e836e1b3fe1a4b1f.
  *
@@ -53,18 +52,11 @@
 
 	/*
 	 * DRAM: SKUs exist as 6 GB / 8 GB / 12 GB (Rinko-Studio README).
-	 * The stock dagu overlay/dtsi does not publish a /memory reg. The
-	 * kona SoC DTSI uses a zero placeholder, as does this template.
-	 * SM8250 boards commonly map DRAM from 0x80000000, but the size and
-	 * reserved holes are SKU- and firmware-specific and are not filled
-	 * in here.
-	 * TODO(dagu): measure the target SKU (live /memory, /proc/iomem or
-	 * a dagu firmware DTB) and replace this placeholder. Do not pin a
-	 * single size for all SKUs.
+	 * Base 0x80000000 + 8 GiB below is measured on the target 8 GB unit (2026-12-10);
+	 * re-measure live /memory and reserved holes for 6 GB / 12 GB SKUs.
 	 */
 	memory@0 {
 		device_type = "memory";
-		/* measured on the target unit (2026-12-10): 8 GB SKU, DDR base 0x80000000 */
 		reg = <0x0 0x80000000 0x2 0x0>;
 	};
 

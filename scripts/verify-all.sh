@@ -96,14 +96,16 @@ for u in "${UNITS[@]}"; do
 done
 echo "  Core-XNU AArch64 .o compile: ${#OBJS[@]}/${#UNITS[@]} OK"
 CTORS="$(llvm-nm -C "${OBJS[@]}" | grep -E '__cxx_global_var_init|__cxa_atexit|_GLOBAL__sub_I' || true)"
-[[ -z "$CTORS" ]] || { echo "FAIL: static C++ constructors found: $CTORS" >&2; exit 1; }
-echo "  Static C++ constructors / __cxa_atexit: [NONE]"
+INITARR="$(llvm-readelf -S "${OBJS[@]}" 2>/dev/null | grep -E '\.init_array|\.ctors' || true)"
+[[ -z "$CTORS" && -z "$INITARR" ]] || { echo "FAIL: static C++ constructors/.init_array found: $CTORS $INITARR" >&2; exit 1; }
+echo "  Static C++ constructors / __cxa_atexit / .init_array: [NONE]"
 DEF="$(llvm-nm -gP "${OBJS[@]}" | awk '$2 ~ /^[TDBRSW]$/ {print $1}' | sort -u)"
 UNDEF="$(llvm-nm -gP "${OBJS[@]}" | awk '$2 == "U" && $1 ~ /^dagu_/ {print $1}' | sort -u)"
 MISS="$(comm -23 <(printf '%s\n' "$UNDEF") <(printf '%s\n' "$DEF") | sed '/^$/d' || true)"
 [[ -z "$MISS" ]] || { echo "FAIL: unresolved internal dagu_* symbols: $MISS" >&2; exit 1; }
 echo "  Unresolved internal dagu_* symbols: [NONE]"
-FP="$(llvm-objdump -d "${OBJS[@]}" | grep -E '\b(fadd|fsub|fmul|fdiv|scvtf|fcvt|ld1|st1|v[0-9]+\.)' || true)"
+FP_RE='\b(fadd|fsub|fmul|fdiv|scvtf|fcvt|fmov|ld1|st1|dup|movi|umov|ins|v[0-9]+\.)|\b(ldr|str|ldp|stp)\s+[qds][0-9]+'
+FP="$(llvm-objdump -d "${OBJS[@]}" | grep -E "$FP_RE" || true)"
 [[ -z "$FP" ]] || { echo "FAIL: FP/NEON instructions found: $FP" >&2; exit 1; }
 echo "  FP/NEON instructions (-mgeneral-regs-only): [NONE]"
 
@@ -159,9 +161,10 @@ clang++ --target=aarch64-linux-gnu -std=c++17 -O2 -Wall -Wextra -Werror -mgenera
   -I "$PSTUB" -I "$ROOT/scripts/dagu-gpu/Adreno650" -I "$ROOT/scripts/dagu-gpu/ArmSmmu4K" \
   -c "$ROOT/scripts/dagu-gpu/Adreno650/NativeAdrenoA650Pipeline.cpp" -o "$TMPWORK/NativeAdrenoA650Pipeline.o"
 PCTORS="$(llvm-nm -C "$TMPWORK/NativeAdrenoA650Pipeline.o" | grep -E '__cxx_global_var_init|__cxa_atexit|_GLOBAL__sub_I' || true)"
-PFP="$(llvm-objdump -d "$TMPWORK/NativeAdrenoA650Pipeline.o" | grep -E '\b(fadd|fsub|fmul|fdiv|scvtf|fcvt|ld1|st1|v[0-9]+\.)' || true)"
+PINIT="$(llvm-readelf -S "$TMPWORK/NativeAdrenoA650Pipeline.o" 2>/dev/null | grep -E '\.init_array|\.ctors' || true)"
+PFP="$(llvm-objdump -d "$TMPWORK/NativeAdrenoA650Pipeline.o" | grep -E "$FP_RE" || true)"
 PNEW="$(llvm-nm -gP "$TMPWORK/NativeAdrenoA650Pipeline.o" | awk '$2 == "U" && $1 ~ /^_?(_Znwm|_Znam|_ZdlPv|_ZdaPv)$/' || true)"
-[[ -z "$PCTORS" && -z "$PFP" && -z "$PNEW" ]] || { echo "FAIL: NativeAdrenoA650Pipeline static audit failed (ctors=$PCTORS fp=$PFP new=$PNEW)" >&2; exit 1; }
+[[ -z "$PCTORS" && -z "$PINIT" && -z "$PFP" && -z "$PNEW" ]] || { echo "FAIL: NativeAdrenoA650Pipeline static audit failed (ctors=$PCTORS init=$PINIT fp=$PFP new=$PNEW)" >&2; exit 1; }
 echo "  NativeAdrenoA650Pipeline.o: OK (0 static ctors, 0 FP/NEON, 0 global operator new/delete)"
 
 echo "=== [9/9] Full check-dagu.py --verbose & porting-record.py ==="

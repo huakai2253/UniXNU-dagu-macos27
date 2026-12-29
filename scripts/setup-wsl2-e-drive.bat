@@ -5,9 +5,17 @@ setlocal
 net session >nul 2>&1
 if %errorLevel% NEQ 0 (
     echo Requesting Administrator privileges via standard Windows UAC prompt...
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath \"%~f0\" -ArgumentList '%*' -Verb RunAs"
-    exit /b
+    set "DAGU_SELF=%~f0"
+    if "%~1"=="" (
+        powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:COMSPEC -ArgumentList @('/c', ('\"' + $env:DAGU_SELF + '\"')) -Verb RunAs"
+    ) else (
+        set "DAGU_ARGS=%*"
+        powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:COMSPEC -ArgumentList @('/c', ('\"' + $env:DAGU_SELF + '\" ' + $env:DAGU_ARGS)) -Verb RunAs"
+    )
+    exit /b %errorlevel%
 )
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-wsl2-e-drive.ps1" %*
+set "DAGU_RC=%errorlevel%"
 echo.
 pause
+exit /b %DAGU_RC%

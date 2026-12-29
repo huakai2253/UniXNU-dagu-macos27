@@ -103,8 +103,8 @@ dagu_scm_native_smc(void *ctx, uint64_t x0_in, uint64_t arginfo,
     register uint64_t x5 __asm__("x5") = 0ULL;
     register uint64_t x6 __asm__("x6") = x6_in;
     __asm__ volatile("smc #0"
-                     : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3), "+r"(x6)
-                     : "r"(x4), "r"(x5)
+                     : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3), "+r"(x4), "+r"(x5), "+r"(x6)
+                     :
                      : "x7", "x8", "x9", "x10", "x11", "x12", "x13",
                        "x14", "x15", "x16", "x17", "memory");
     out->status = (int64_t)x0;
@@ -166,6 +166,14 @@ dagu_scm_pas_is_supported(const dagu_scm_transport_t *tr, uint32_t pas_id, int *
     return 0;
 }
 
+static inline int
+dagu_scm_pas_rc(uint64_t r1)
+{
+    if (r1 == 0ULL) return 0;
+    int v = (int)(int64_t)r1;
+    return (v != 0) ? v : -1;
+}
+
 /* PAS mutating calls check BOTH x0 (transport status) and x1 (res.result[0] TZ error code) */
 static inline int
 dagu_scm_pas_init_image(const dagu_scm_transport_t *tr, uint32_t pas_id, uint64_t mdt_phys)
@@ -176,7 +184,7 @@ dagu_scm_pas_init_image(const dagu_scm_transport_t *tr, uint32_t pas_id, uint64_
                            dagu_scm_arginfo3(2U, QCOM_SCM_VAL, QCOM_SCM_RW, 0U),
                            pas_id, mdt_phys, 0ULL, &res);
     if (rc != 0) return rc;
-    return (res.r1 == 0ULL) ? 0 : (int)(int64_t)res.r1;
+    return dagu_scm_pas_rc(res.r1);
 }
 
 static inline int
@@ -189,7 +197,7 @@ dagu_scm_pas_mem_setup(const dagu_scm_transport_t *tr, uint32_t pas_id,
                            dagu_scm_arginfo3(3U, QCOM_SCM_VAL, QCOM_SCM_VAL, QCOM_SCM_VAL),
                            pas_id, mem_phys, mem_size, &res);
     if (rc != 0) return rc;
-    return (res.r1 == 0ULL) ? 0 : (int)(int64_t)res.r1;
+    return dagu_scm_pas_rc(res.r1);
 }
 
 static inline int
@@ -200,7 +208,7 @@ dagu_scm_pas_auth_and_reset(const dagu_scm_transport_t *tr, uint32_t pas_id)
                            dagu_scm_arginfo3(1U, QCOM_SCM_VAL, 0U, 0U),
                            pas_id, 0ULL, 0ULL, &res);
     if (rc != 0) return rc;
-    return (res.r1 == 0ULL) ? 0 : (int)(int64_t)res.r1;
+    return dagu_scm_pas_rc(res.r1);
 }
 
 static inline int
@@ -211,7 +219,7 @@ dagu_scm_pas_shutdown(const dagu_scm_transport_t *tr, uint32_t pas_id)
                            dagu_scm_arginfo3(1U, QCOM_SCM_VAL, 0U, 0U),
                            pas_id, 0ULL, 0ULL, &res);
     if (rc != 0) return rc;
-    return (res.r1 == 0ULL) ? 0 : (int)(int64_t)res.r1;
+    return dagu_scm_pas_rc(res.r1);
 }
 
 /* Complete TrustZone PAS authentication sequence (used for a650_zap PAS=13 and ADSP PAS=1) */

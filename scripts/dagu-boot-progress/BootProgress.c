@@ -750,22 +750,29 @@ bp_paint(const char *text, unsigned color, unsigned spins)
 		return;
 	}
 	if (!bp_acquire(spins)) {
-		if (text) {
-			bp_queue(text);
-		}
 		return;
 	}
+#if defined(__aarch64__) && !defined(DAGU_BP_HOST)
+	uint64_t saved_daif = 0;
+	__asm__ volatile("mrs %0, daif\n\tmsr daifset, #2" : "=r"(saved_daif) :: "memory");
+#endif
 	view = bp_view_enter();
 	if (view == BP_VIEW_NONE) {
-		bp_release();
 		gViewFails++;
 		if (text) {
 			bp_queue(text);
 		}
+#if defined(__aarch64__) && !defined(DAGU_BP_HOST)
+		__asm__ volatile("msr daif, %0" :: "r"(saved_daif) : "memory");
+#endif
+		bp_release();
 		return;
 	}
 	bp_paint_locked(text, color, view);
 	bp_view_leave(view);
+#if defined(__aarch64__) && !defined(DAGU_BP_HOST)
+	__asm__ volatile("msr daif, %0" :: "r"(saved_daif) : "memory");
+#endif
 	bp_release();
 }
 

@@ -90,12 +90,12 @@ read_temp_from_service(io_service_t svc, int32_t *out_mc)
     if (!svc) return -1;
     CFTypeRef prop = IORegistryEntryCreateCFProperty(svc, CFSTR("DaguDieTempMilliC"), kCFAllocatorDefault, 0);
     if (!prop) return -2;
-    int32_t val = 0;
+    int64_t val = 0;
     int ok = (CFGetTypeID(prop) == CFNumberGetTypeID() &&
-              CFNumberGetValue((CFNumberRef)prop, kCFNumberSInt32Type, &val)) ? 1 : 0;
+              CFNumberGetValue((CFNumberRef)prop, kCFNumberSInt64Type, &val)) ? 1 : 0;
     CFRelease(prop);
     if (!ok || val < -20000 || val > 150000) return -3;
-    *out_mc = val;
+    *out_mc = (int32_t)val;
     return 0;
 }
 
@@ -215,16 +215,21 @@ main(int argc, char **argv)
     }
     CFRunLoopAddSource(CFRunLoopGetCurrent(), IONotificationPortGetRunLoopSource(g_port), kCFRunLoopDefaultMode);
     io_iterator_t iter = 0;
+    int exit_rc = 0;
     if (IOServiceAddMatchingNotification(g_port, kIOFirstPublishNotification,
                                          IOServiceNameMatching(DAGU_IOKIT_SVC_NAME),
                                          on_service_matched, NULL, &iter) == KERN_SUCCESS) {
         on_service_matched(NULL, iter);
         CFRunLoopRun();
         IOObjectRelease(iter);
+    } else {
+        /* Avoid tight launchd KeepAlive respawn loops if IOKit notification setup fails */
+        sleep(5);
+        exit_rc = 1;
     }
     IONotificationPortDestroy(g_port);
     notify_cancel(g_notify_token);
-    return 0;
+    return exit_rc;
 #else
     return run_self_test();
 #endif

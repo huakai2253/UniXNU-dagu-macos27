@@ -23,9 +23,9 @@ c_recipe = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/D
 cxx_recipe = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json').read_text().strip().rstrip(','))
 out = ROOT / 'build/adreno650'
 out.mkdir(parents=True, exist_ok=True)
-driver = next((p for p in (ROOT / 'scripts/dagu-gpu/Adreno650', DEVICE / 'scripts/dagu-gpu/Adreno650', DEVICE / 'drivers/Adreno650', ROOT / 'drivers/Adreno650') if (p / 'NativeAdrenoGpuContext.cpp').is_file()), ROOT / 'scripts/dagu-gpu/Adreno650')
-smmu_dir = next((p for p in (ROOT / 'scripts/dagu-gpu/ArmSmmu4K', DEVICE / 'scripts/dagu-gpu/ArmSmmu4K', ROOT / 'kits/ArmSmmu4K', DEVICE / 'kits/ArmSmmu4K') if list(p.glob('ArmSmmu4K*.c'))), ROOT / 'scripts/dagu-gpu/ArmSmmu4K')
-gmu_c = next((p for p in (ROOT / 'scripts/dagu-gpu/A650Gmu.c', DEVICE / 'scripts/dagu-gpu/A650Gmu.c') if p.is_file()), ROOT / 'scripts/dagu-gpu/A650Gmu.c')
+driver = next((p for p in (DEVICE / 'scripts/dagu-gpu/Adreno650', ROOT / 'scripts/dagu-gpu/Adreno650', DEVICE / 'drivers/Adreno650', ROOT / 'drivers/Adreno650') if (p / 'NativeAdrenoGpuContext.cpp').is_file()), DEVICE / 'scripts/dagu-gpu/Adreno650')
+smmu_dir = next((p for p in (DEVICE / 'scripts/dagu-gpu/ArmSmmu4K', ROOT / 'scripts/dagu-gpu/ArmSmmu4K', ROOT / 'kits/ArmSmmu4K', DEVICE / 'kits/ArmSmmu4K') if list(p.glob('ArmSmmu4K*.c'))), DEVICE / 'scripts/dagu-gpu/ArmSmmu4K')
+gmu_c = next((p for p in (DEVICE / 'scripts/dagu-gpu/A650Gmu.c', ROOT / 'scripts/dagu-gpu/A650Gmu.c') if p.is_file()), DEVICE / 'scripts/dagu-gpu/A650Gmu.c')
 sources = sorted(smmu_dir.glob('ArmSmmu4K*.c')) + [ROOT / 'kits/AdrenoPM4/AdrenoPM4.c']
 # The HFI kit and the A650 cold start that uses it.
 sources += [ROOT / 'kits/AdrenoFirmware' / (name + '.c') for name in ('AdrenoFirmware', 'AdrenoHfi', 'AdrenoHfiStartup', 'AdrenoHfiVotes')]
@@ -38,14 +38,19 @@ sources += [driver / (name + '.cpp') for name in (
     'NativeAdrenoUserClient', 'NativeAdrenoPublish', 'NativeAdrenoCpInit', 'NativeAdrenoIrq',
     'NativeAdrenoGmuContext', 'NativeAdrenoGmuMemory', 'NativeAdrenoA650Pipeline')]
 objects = []
-is_macos = 'XNU_TARGET_OS_OSX' in ' '.join(cxx_recipe['arguments'])
+is_macos = (
+    os.environ.get('UNIXNU_XNU_TARGET') == 'macosx'
+    or any(a in ('-DXNU_TARGET_OS_OSX', '-DXNU_TARGET_OS_OSX=1') for a in cxx_recipe['arguments'])
+)
 for source in sources:
     if is_macos and source.name == 'NativeAdrenoPublish.cpp':
         staged = out / 'NativeAdrenoPublish.macos.cpp'
         text = source.read_text(encoding='utf-8')
-        if '"backboardd"' not in text:
-            sys.exit('NativeAdrenoPublish.cpp missing expected render-server checks')
-        staged.write_text(text.replace('"backboardd"', '"WindowServer"'), encoding='utf-8')
+        if '"WindowServer"' not in text:
+            if '"backboardd"' not in text:
+                sys.exit('NativeAdrenoPublish.cpp missing expected render-server checks')
+            text = text.replace('"backboardd"', '"WindowServer"')
+        staged.write_text(text, encoding='utf-8')
         source = staged
     recipe = c_recipe if source.suffix == '.c' else cxx_recipe
     obj = out / (source.stem + ('.kit.o' if source.suffix == '.c' else '.o'))
@@ -77,13 +82,29 @@ for source in sources:
     objects.append(obj)
 archive = out / 'libAdreno650.a'
 archive.unlink(missing_ok=True)
-subprocess.run(['xcrun', 'ar', 'rcs', archive, *objects], check=True)
+for ar in (['xcrun', 'ar'], ['ar']):
+    try:
+        subprocess.run(ar + ['rcs', archive, *objects], check=True)
+        break
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        continue
+else:
+    sys.exit('build-dagu-adreno650: no usable ar tool found')
 # build-xnu-4k-baseline.sh hardcodes build/adreno740/libAdreno740.a when XNU_NATIVE_ADRENO=1.
 compat_dir = ROOT / 'build/adreno740'
 compat_dir.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(archive, compat_dir / 'libAdreno740.a')
 # Every NativeAdreno or kit symbol the objects use must be defined by them; the rest is the kernel's.
-nm = subprocess.run(['xcrun', 'nm', '-gP', archive], capture_output=True, text=True, check=True).stdout.splitlines()
+nm_out = None
+for nm_cmd in (['xcrun', 'nm', '-gP', archive], ['llvm-nm', '-gP', archive], ['nm', '-gP', archive]):
+    try:
+        nm_out = subprocess.run(nm_cmd, capture_output=True, text=True, check=True).stdout
+        break
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        continue
+if nm_out is None:
+    sys.exit('build-dagu-adreno650: no usable nm tool found')
+nm = nm_out.splitlines()
 defined = {f.split()[0] for f in nm if len(f.split()) > 1 and f.split()[1] in 'TSDBC'}
 undefined = {f.split()[0] for f in nm if len(f.split()) > 1 and f.split()[1] == 'U'}
 missing = sorted(s for s in undefined - defined if re.search(r'NativeAdreno|native_adreno|ArmSmmu4K|AdrenoPM4|AdrenoHfi|AdrenoFirmware|A650Gmu|Sheng', s))

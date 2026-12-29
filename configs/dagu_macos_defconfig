@@ -53,20 +53,17 @@ CONFIG_XNU_VERIFIED_ROOT_ARCHIVE="{tree}/build/verified-root-key/libVerifiedRoot
 
 # Link VerifiedRoot owner key anchor + force-load SW-PAC Tier 2/3 & dagu board driver hub
 # (BootProgress libDaguBP.a stays scoped to legacy iPadOS 17 to avoid symbol/header clashes on xnu-12377;
-#  DaguBoardDrivers.cpp weak-imports boot_progress_stage when provided by the OS profile.)
+#  DaguBoardDrivers.cpp weak-imports boot_progress_stage when provided by the OS profile.
+#  libVerifiedRootKey.a is passed via EXTRA_LD_ARCHIVES because CONFIG_XNU_VERIFIED_ROOT_PROBE=n.)
 CONFIG_XNU_EXTRA_LD_ARCHIVES="{tree}/build/verified-root-key/libVerifiedRootKey.a -Wl,-force_load,{tree}/build/dagu-swpac/libDaguSwPac.a -Wl,-force_load,{tree}/build/dagu-drivers/libDaguDrivers.a"
 
 # Adreno 650 GPU + GMU + ArmSmmu4K (scripts/dagu-gpu/ + NativeAdrenoMetal.bundle)
 CONFIG_XNU_NATIVE_ADRENO=y
 CONFIG_XNU_NATIVE_ADRENO_ARCHIVE="{tree}/build/adreno650/libAdreno650.a"
 
-# Unified Xiaomi Pad 5 Pro 12.4 (dagu) board peripherals (scripts/dagu-drivers/)
-CONFIG_XNU_DAGU_TOUCH=y
-CONFIG_XNU_DAGU_BACKLIGHT=y
-CONFIG_XNU_DAGU_WIFI=y
-CONFIG_XNU_DAGU_BT=y
-CONFIG_XNU_DAGU_AUDIO=y
-
-# GOP scanout display handoff (L81A 1600x2560 @ 0x9C000000)
+# GOP scanout display handoff (L81A 1600x2560 @ 0x9C000000).
+# NativeLegacyDisplay requires a QEMU reference IOMobileGraphicsFamily ABI observation
+# (gdb-stop.json + native-owner-mobile-graphics-candidate.macho), so it stays unset in
+# standalone CI until the reference observation is staged.
 # CONFIG_XNU_NATIVE_MOBILE_DISPLAY is not set
 # CONFIG_XNU_NATIVE_LEGACY_DISPLAY is not set

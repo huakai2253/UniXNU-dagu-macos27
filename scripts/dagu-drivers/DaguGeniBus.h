@@ -284,6 +284,7 @@ static inline int
 dagu_geni_i2c_write_read(const dagu_mmio_ops_t *mmio, uint64_t se_base, uint8_t addr7,
                          const uint8_t *tx, size_t tx_len, uint8_t *rx, size_t rx_len)
 {
+    if (!rx || rx_len == 0U || rx_len > GENI_MAX_TRANS_LEN) return -1;
     int rc = dagu_geni_i2c_write(mmio, se_base, addr7, tx, tx_len, 1);
     if (rc != 0) return rc;
     return dagu_geni_i2c_read(mmio, se_base, addr7, rx, rx_len);

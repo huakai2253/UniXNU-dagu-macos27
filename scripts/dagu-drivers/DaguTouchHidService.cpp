@@ -79,11 +79,16 @@ typedef int (*dagu_hid_report_sink_t)(void *ctx, const uint8_t *report, size_t l
     0x81, 0x02,        /*     Input (Data,Var,Abs) */ \
     0x05, 0x01,        /*     Usage Page (Generic Desktop) */ \
     0x09, 0x30,        /*     Usage (X) */ \
+    0x15, 0x00,        /*     Logical Minimum (0) */ \
+    0x26, 0x3F, 0x06,  /*     Logical Maximum (1599: native 1600px width) */ \
+    0x75, 0x10,        /*     Report Size (16) */ \
+    0x95, 0x01,        /*     Report Count (1) */ \
+    0x81, 0x02,        /*     Input (Data,Var,Abs) */ \
     0x09, 0x31,        /*     Usage (Y) */ \
     0x15, 0x00,        /*     Logical Minimum (0) */ \
-    0x26, 0xFF, 0x09,  /*     Logical Maximum (2559) */ \
+    0x26, 0xFF, 0x09,  /*     Logical Maximum (2559: native 2560px height) */ \
     0x75, 0x10,        /*     Report Size (16) */ \
-    0x95, 0x02,        /*     Report Count (2) */ \
+    0x95, 0x01,        /*     Report Count (1) */ \
     0x81, 0x02,        /*     Input (Data,Var,Abs) */ \
     0xC0               /*   End Collection */
 

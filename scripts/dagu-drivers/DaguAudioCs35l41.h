@@ -184,10 +184,14 @@ dagu_cs35l41_quad_init(const dagu_cs35l41_ops_t *ops, dagu_cs35l41_quad_state_t 
             continue;
         (void)ops->read_reg32(ops->ctx, a->bus, a->i2c_addr, CS35L41_REG_REVID, &as->revid);
 
-        /* Program dagu boost peak current (4000 mA -> 0x30), TDM slot, Hi-Z = 3, thermal warn = 3 */
+        /* Program dagu boost peak current (4000 mA -> 0x30), TDM format/slot, ASP enable, Hi-Z = 3, thermal warn = 3 */
         if (ops->write_reg32(ops->ctx, a->bus, a->i2c_addr, CS35L41_REG_BSTCVRT_PEAK_CUR, ipk_code) != 0)
             continue;
         if (ops->write_reg32(ops->ctx, a->bus, a->i2c_addr, CS35L41_REG_SP_RATE_CTRL, rate_code) != 0)
+            continue;
+        if (ops->write_reg32(ops->ctx, a->bus, a->i2c_addr, CS35L41_REG_SP_FORMAT, 0x18180000U) != 0) /* 24-bit TDM */
+            continue;
+        if (ops->write_reg32(ops->ctx, a->bus, a->i2c_addr, CS35L41_REG_SP_ENABLES, 0x00010001U) != 0) /* ASP RX1+TX1 */
             continue;
         if (ops->write_reg32(ops->ctx, a->bus, a->i2c_addr, CS35L41_REG_SP_HIZ_CTRL, DAGU_AMP_ASP_SDOUT_HIZ) != 0)
             continue;
@@ -195,9 +199,11 @@ dagu_cs35l41_quad_init(const dagu_cs35l41_ops_t *ops, dagu_cs35l41_quad_state_t 
             continue;
         if (ops->write_reg32(ops->ctx, a->bus, a->i2c_addr, CS35L41_REG_TEMP_WARN_CTRL, DAGU_AMP_TEMP_WARN_THRESH) != 0)
             continue;
-        /* Start at safe -12 dB (-96 eighth-dB steps), unmuted, global amp enable */
+        /* Start at safe -12 dB (-96 eighth-dB steps), unmuted, enable boost/amp stages + global enable */
         if (ops->write_reg32(ops->ctx, a->bus, a->i2c_addr, CS35L41_REG_AMP_DIG_VOL_CTRL,
                              dagu_cs35l41_encode_vol_reg(-96, 0)) != 0)
+            continue;
+        if (ops->write_reg32(ops->ctx, a->bus, a->i2c_addr, CS35L41_REG_PWRCTL2, 0x00000021U) != 0) /* AMP + BST enable */
             continue;
         if (ops->write_reg32(ops->ctx, a->bus, a->i2c_addr, CS35L41_REG_PWRCTL1, 0x00000001U) != 0)
             continue;
@@ -220,13 +226,16 @@ dagu_cs35l41_quad_set_volume(const dagu_cs35l41_ops_t *ops, dagu_cs35l41_quad_st
     int errs = 0;
     if (!ops || !st || !ops->write_reg32) return -1;
 
+    int16_t clamped = eighth_db;
+    if (clamped < -816) clamped = -816;
+    if (clamped > 96)   clamped = 96;
     for (uint32_t i = 0; i < DAGU_CS35L41_COUNT; i++) {
         if (!st->amps[i].online) continue;
         if (ops->write_reg32(ops->ctx, topo[i].bus, topo[i].i2c_addr, CS35L41_REG_AMP_DIG_VOL_CTRL, regval) != 0) {
             errs++;
         } else {
             st->amps[i].muted = mute ? 1U : 0U;
-            st->amps[i].volume_eighth_db = eighth_db;
+            st->amps[i].volume_eighth_db = clamped;
         }
     }
     return errs ? -2 : 0;

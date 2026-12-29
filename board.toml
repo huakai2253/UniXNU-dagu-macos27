@@ -97,7 +97,13 @@ lba_bytes = 4096
 config = "dagu"
 dsc = "Platforms/Xiaomi/daguPkg/dagu.dsc"
 fd = "Build/daguPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
-submodules = ["Common/Mu", "Common/Mu_OEM_Sample"]
+submodules = [
+  "Common/Mu",
+  "Common/Mu_OEM_Sample",
+  "Mu_Basecore",
+  "Silicium-ACPI",
+  "Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl",
+]
 preflight = ["device:scripts/preflight-dagu-firmware.py"]
 packages = [
   "{uefi}", "{uefi}/Platforms/Xiaomi", "{tree}/package", "{tree}/drivers/DarwinBoot", "{edk2}",
@@ -174,7 +180,7 @@ kernel_args = [
 ]
 
 # Production / daily-use performance profile (zero serial/verbose/debug kernel overhead,
-# 8 GB RAM tuned GPU WC pool, fast GPU submit path, full SM8250-AC CPU/GPU DVFS).
+# 8 GB RAM tuned GPU WC pool, fast GPU submit path, full SM8250-AC live CPU/GPU DVFS & board drivers).
 [payload.release]
 kernel_args = [
   "kt_fixed_zones=120",
@@ -193,6 +199,7 @@ kernel_args = [
   "native-ufs-root=1",
   "native-ufs-root-noverify=1",
   "sheng-data-persist=2",
+  "dagu-hw-live=1",
   "dagu-display-hz=120",
   "dagu-dvfs=1",
   "dagu-perf=1",
@@ -282,6 +289,7 @@ unixnu = "../UniXNU"
 # ============================================================================
 [os_overrides."ipados-17.7.11-21H461"]
 remove = [
+  "payload.release",
   "payload.install",
   "payload.runtime",
   "payload.adt.macos_identity",
@@ -289,6 +297,10 @@ remove = [
   "payload.adt.owned_memory_size",
   "payload.adt.owned_memory_excluded_ranges",
   "payload.adt.root_match_volume_uuid",
+  "adt.chosen.u32",
+  "adt.defaults.u32",
+  "adt.product.u32",
+  "adt.product.string",
   "kernel.embedded_components",
 ]
 

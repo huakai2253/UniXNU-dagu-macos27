@@ -41,6 +41,7 @@ extern "C" {
 #define KTZ8866_REG_PWM_RAMP_TIME 0x15U  /* Linux ktz8866.c PWM_RAMP_TIME = 0x15 */
 
 #define KTZ8866_BL_MAX_LEVEL      2047U
+#define KTZ8866_BL_EN_MASTER      0x40U  /* bit 6 = master BL_EN */
 #define KTZ8866_BL_EN_ALL_CH      0x5FU  /* BL_EN + all LED strings enabled */
 #define KTZ8866_BL_CFG1_DEFAULT   0x7AU  /* OVP 29V, exponential/linear mapping, 24kHz PWM */
 #define KTZ8866_BL_CFG2_DEFAULT   0xCDU  /* 24 mA max current, smooth ramp */
@@ -203,9 +204,11 @@ dagu_ktz_handover_from_uefi(const dagu_ktz_i2c_ops_t *ops, dagu_ktz_state_t *st,
     if (dagu_ktz_read_live(ops, DAGU_BL_BUS_A_SE11, &lv_a, &en_a, &st->flags_a) != 0) return -4;
     if (dagu_ktz_read_live(ops, DAGU_BL_BUS_B_SE9,  &lv_b, &en_b, &st->flags_b) != 0) return -5;
 
-    uint16_t target = (en_a && lv_a) ? lv_a : ((en_b && lv_b) ? lv_b : fallback_level);
+    uint8_t a_on = (en_a & KTZ8866_BL_EN_MASTER) ? 1U : 0U;
+    uint8_t b_on = (en_b & KTZ8866_BL_EN_MASTER) ? 1U : 0U;
+    uint16_t target = (a_on && lv_a) ? lv_a : ((b_on && lv_b) ? lv_b : fallback_level);
     if (target > KTZ8866_BL_MAX_LEVEL) target = KTZ8866_BL_MAX_LEVEL;
-    st->enabled = (en_a && en_b) ? 1U : 0U;
+    st->enabled = (a_on && b_on) ? 1U : 0U;
 
     /* Only write registers if A/B diverged or backlight wasn't enabled yet */
     if (!st->enabled || lv_a != target || lv_b != target) {

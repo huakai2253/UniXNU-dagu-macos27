@@ -321,6 +321,8 @@ def _parse_fv(fv_bytes: bytes, out_modules: dict, out_raws: list, apriori_guids:
                 if sec["pe32"] is not None:
                     name = sec["ui"] or f"Module_{guid[:8]}"
                     name = re.sub(r"[^A-Za-z0-9_.-]", "_", name)
+                    if name in ("", ".", "..") or ".." in name:
+                        name = f"Module_{guid[:8]}"
                     mtype = pe_module_type(sec["pe32"], ffs_type=ftype)
                     out_modules[guid] = {
                         "name": name,
@@ -331,6 +333,9 @@ def _parse_fv(fv_bytes: bytes, out_modules: dict, out_raws: list, apriori_guids:
                     }
                 elif sec["raw"] is not None and ftype in (0x01, 0x02):
                     ui = sec["ui"] or f"Raw_{guid[:8]}.bin"
+                    ui = re.sub(r'["\r\n\\]', "_", ui)
+                    if ui in ("", ".", "..") or ".." in ui:
+                        ui = f"Raw_{guid[:8]}.bin"
                     out_raws.append((guid, ui, sec["raw"]))
         pos = (pos + ffs_size + 7) & ~7
 
