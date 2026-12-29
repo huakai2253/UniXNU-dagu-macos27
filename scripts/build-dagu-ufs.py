@@ -222,6 +222,12 @@ if ARCH == "arm64e":
         if old_store_write in ufs_text:
             ufs_text = ufs_text.replace(old_store_write, new_store_write, 1)
 
+    if "void boot_progress_poll (void) __attribute__((weak));" in ufs_text:
+        ufs_text = ufs_text.replace(
+            "void boot_progress_poll (void) __attribute__((weak));",
+            "void boot_progress_poll (void) __attribute__((weak_import));",
+            1,
+        )
     ufs_compat_cpp = out / "NativeUfs.cpp"
     ufs_compat_cpp.write_text(ufs_text, encoding="utf-8")
 
@@ -419,13 +425,13 @@ if ARCH == "arm64e":
         '    if (&dagu_board_drivers_probe) dagu_board_drivers_probe();\n'
         '}\n'
         '\n'
-        '__attribute__((weak)) int native_verified_block_root_authorized(dev_t device) {\n'
+        '__attribute__((weak, visibility("hidden"))) int native_verified_block_root_authorized(dev_t device) {\n'
         '    (void)device;\n'
         '    int noverify = 0;\n'
         '    if (PE_parse_boot_argn("native-ufs-root-noverify", &noverify, sizeof(noverify)) && noverify) return 1;\n'
         '    return 0;\n'
         '}\n'
-        '__attribute__((weak)) int native_verified_block_manifest_sha384(dev_t device, const char *uuid, uint8_t digest[48]) {\n'
+        '__attribute__((weak, visibility("hidden"))) int native_verified_block_manifest_sha384(dev_t device, const char *uuid, uint8_t digest[48]) {\n'
         '    (void)device;\n'
         '    if (digest) { for (int i = 0; i < 48; ++i) digest[i] = 0; }\n'
         '    int noverify = 0;\n'
@@ -438,7 +444,7 @@ if ARCH == "arm64e":
         '    }\n'
         '    return 0;\n'
         '}\n'
-        '__attribute__((weak)) int native_verified_block_volume_device(const char *uuid, dev_t *device, char *path, size_t size) {\n'
+        '__attribute__((weak, visibility("hidden"))) int native_verified_block_volume_device(const char *uuid, dev_t *device, char *path, size_t size) {\n'
         '    if (!uuid || !device || !path || size < 6 || strlen(uuid) != 36) return 0;\n'
         '    *device = static_cast<dev_t>(-1);\n'
         '    path[0] = \'\\0\';\n'
@@ -577,33 +583,33 @@ pmgr_src.write_text(
     '#include <stddef.h>\n'
     'extern "C" {\n'
     'volatile unsigned int dagu_pmgr_archive_anchor = 1U;\n'
-    '__attribute__((weak)) void native_exit_trace(int pid, const char *name, int status) { (void)pid; (void)name; (void)status; }\n'
-    '__attribute__((weak)) int native_ufs_store_readv(const void *runs, uint32_t count) { (void)runs; (void)count; return 0; }\n'
-    '__attribute__((weak)) unsigned native_ufs_store_gpt_check(void) { return 0U; }\n'
-    '__attribute__((weak)) void boot_progress_poll(void) {}\n'
-    '__attribute__((weak)) void boot_progress_stage(const char *msg) { (void)msg; }\n'
-    '__attribute__((weak)) int boot_log_export_put(uint32_t generation, uint32_t total, uint32_t offset, const void *data, uint32_t size) {\n'
+    '__attribute__((weak, visibility("hidden"))) void native_exit_trace(int pid, const char *name, int status) { (void)pid; (void)name; (void)status; }\n'
+    '__attribute__((weak, visibility("hidden"))) int native_ufs_store_readv(const void *runs, uint32_t count) { (void)runs; (void)count; return 0; }\n'
+    '__attribute__((weak, visibility("hidden"))) unsigned native_ufs_store_gpt_check(void) { return 0U; }\n'
+    '__attribute__((weak, visibility("hidden"))) void boot_progress_poll(void) {}\n'
+    '__attribute__((weak, visibility("hidden"))) void boot_progress_stage(const char *msg) { (void)msg; }\n'
+    '__attribute__((weak, visibility("hidden"))) int boot_log_export_put(uint32_t generation, uint32_t total, uint32_t offset, const void *data, uint32_t size) {\n'
     '    (void)generation; (void)total; (void)offset; (void)data; (void)size; return 0;\n'
     '}\n'
-    '__attribute__((weak)) int native_ioa2_audio_publish(void) { return 0; }\n'
-    '__attribute__((weak)) int native_pm_power_source_update(uint8_t soc_pct, uint16_t voltage_mv, int32_t current_ma,\n'
+    '__attribute__((weak, visibility("hidden"))) int native_ioa2_audio_publish(void) { return 0; }\n'
+    '__attribute__((weak, visibility("hidden"))) int native_pm_power_source_update(uint8_t soc_pct, uint16_t voltage_mv, int32_t current_ma,\n'
     '                                                        uint32_t rem_mah, uint32_t full_mah, int32_t temp_mc,\n'
     '                                                        uint8_t is_charging) {\n'
     '    (void)soc_pct; (void)voltage_mv; (void)current_ma; (void)rem_mah; (void)full_mah; (void)temp_mc; (void)is_charging; return 0;\n'
     '}\n'
-    '__attribute__((weak)) int native_hid_publish_report(const uint8_t *report, size_t len) { (void)report; (void)len; return 0; }\n'
-    '__attribute__((weak)) uint32_t avenrun[3] = { 0U, 0U, 0U };\n'
-    '__attribute__((weak)) void (*arm64_platform_sleep_hook)(int) = nullptr;\n'
-    '__attribute__((weak)) int (*arm64_platform_idle_enter_hook)(void *, int, int (*)(void)) = nullptr;\n'
-    '__attribute__((weak)) void (*arm64_platform_idle_resume_hook)(void *) = nullptr;\n'
-    '__attribute__((weak)) volatile uint32_t native_legacy_panel_off = 0U;\n'
-    '__attribute__((weak)) volatile uint32_t native_external_display_active = 0U;\n'
-    '__attribute__((weak)) volatile uint32_t sheng_system_sleeping = 0U;\n'
-    '__attribute__((weak)) bool sheng_sched_has_active_gpu_render(void) { return false; }\n'
-    '__attribute__((weak)) int native_gop_handoff_call(uint32_t op, void *task, const void *in, size_t inSize, void *out, size_t outSize) {\n'
+    '__attribute__((weak, visibility("hidden"))) int native_hid_publish_report(const uint8_t *report, size_t len) { (void)report; (void)len; return 0; }\n'
+    '__attribute__((weak, visibility("hidden"))) uint32_t avenrun[3] = { 0U, 0U, 0U };\n'
+    '__attribute__((weak, visibility("hidden"))) void (*arm64_platform_sleep_hook)(int) = nullptr;\n'
+    '__attribute__((weak, visibility("hidden"))) int (*arm64_platform_idle_enter_hook)(void *, int, int (*)(void)) = nullptr;\n'
+    '__attribute__((weak, visibility("hidden"))) void (*arm64_platform_idle_resume_hook)(void *) = nullptr;\n'
+    '__attribute__((weak, visibility("hidden"))) volatile uint32_t native_legacy_panel_off = 0U;\n'
+    '__attribute__((weak, visibility("hidden"))) volatile uint32_t native_external_display_active = 0U;\n'
+    '__attribute__((weak, visibility("hidden"))) volatile uint32_t sheng_system_sleeping = 0U;\n'
+    '__attribute__((weak, visibility("hidden"))) bool sheng_sched_has_active_gpu_render(void) { return false; }\n'
+    '__attribute__((weak, visibility("hidden"))) int native_gop_handoff_call(uint32_t op, void *task, const void *in, size_t inSize, void *out, size_t outSize) {\n'
     '    (void)op; (void)task; (void)in; (void)inSize; (void)out; (void)outSize; return -536870201;\n'
     '}\n'
-    '__attribute__((weak)) void *native_gop_handoff_memory(void) { return nullptr; }\n'
+    '__attribute__((weak, visibility("hidden"))) void *native_gop_handoff_memory(void) { return nullptr; }\n'
     '}\n',
     encoding="utf-8",
 )

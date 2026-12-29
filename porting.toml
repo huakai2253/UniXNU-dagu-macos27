@@ -189,7 +189,7 @@ procedure = [
 ]
 findings = [
   "2026-12-10: LUN0 userdata start 0x290000 / 4096 B sector and 256 GB SKU (/dev/block/sda34) confirmed on target unit.",
-  "build-dagu-ufs.py and build-verified-root-key.py detect assembled ctx.tree roots, and build-dagu-ufs.py emits libShengPlatformPower.a with complete weak fallback stubs for all optional weak_import hooks (native_exit_trace, native_ufs_store_readv/gpt_check, boot_progress_*, boot_log_export_put, native_ioa2/pm/hid, avenrun, arm64_platform_*_hook, native_legacy_panel_off, native_external_display_active, sheng_system_sleeping, sheng_sched_has_active_gpu_render, native_gop_handoff_call/memory) for final static arm64e kernel linking.",
+  "build-dagu-ufs.py and build-verified-root-key.py detect assembled ctx.tree roots, and build-dagu-ufs.py marks all weak fallback stubs __attribute__((weak, visibility(\"hidden\"))) so arm64e static ld64 emits zero DYLD_CHAINED_IMPORT entries for XnuPrelink.",
   "DaguPartitionGuard.h 8 MiB-aligned macOS partition planner and OEM partition firewall pass ASan/UBSan self-tests.",
 ]
 completion = [
