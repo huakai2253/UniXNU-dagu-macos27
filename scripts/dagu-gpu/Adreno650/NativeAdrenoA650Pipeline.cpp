@@ -36,7 +36,7 @@ struct A650PlacementTag {};
 } /* anonymous namespace */
 
 inline void *operator new(size_t, A650PlacementTag, void *ptr) noexcept { return ptr; }
-inline void  operator delete(void *, A650PlacementTag, void *) noexcept {}
+__attribute__((unused)) inline void operator delete(void *, A650PlacementTag, void *) noexcept {}
 
 namespace {
 

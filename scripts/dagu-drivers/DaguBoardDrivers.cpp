@@ -30,6 +30,9 @@
 #include <libkern/c++/OSDictionary.h>
 #include <libkern/c++/OSData.h>
 #include <libkern/c++/OSNumber.h>
+#if __has_include(<kern/task.h>)
+#include <kern/task.h>
+#endif
 #define DAGU_HAS_REAL_IOREGISTRY 1
 #else
 #define DAGU_HAS_REAL_IOREGISTRY 0
@@ -602,6 +605,8 @@ dagu_boot_arg_int(const char *name, int default_val)
 }
 
 #if DAGU_HAS_REAL_IOREGISTRY
+} /* extern "C" */
+
 /* IORegistry service bridging privileged macOS LaunchDaemons (dagu-firmware-loader & dagu-thermald)
  * to kernel drivers. Uses proper OSMetaClass / OSTypeAlloc / free() lifecycle and enforces root
  * administrator privilege before accepting firmware or scheduler policy mutations. */
@@ -658,6 +663,8 @@ OSDefineMetaClassAndStructors(DaguBoardRegistryService, IOService);
 static DaguBoardRegistryService *g_dagu_reg_svc = nullptr;
 static int32_t                   g_dagu_reg_last_temp_mc = 0;
 static uint32_t                  g_dagu_reg_last_pressure = 0xFFFFFFFFU;
+
+extern "C" {
 #endif
 
 static void

@@ -298,7 +298,7 @@ procedure = [
 findings = [
   "All 16 Adreno650 units (including NativeAdrenoA650Pipeline.cpp) and ArmSmmu4K are wired cleanly; 30 unused upstream Adreno 740 files were audited and removed.",
   "build-dagu-adreno650.py detects assembled ctx.tree roots (scripts/kernel_target.py / build/xnu), mirrors libAdreno650.a to build/adreno740/libAdreno740.a for upstream build-xnu-4k-baseline.sh, and uses Xcode 26 compatible -Werror flags.",
-  "NativeAdrenoA650Pipeline.o compiles cleanly for AArch64 (-mgeneral-regs-only, 0 static ctors, 0 FP/NEON) and exports NativeAdrenoA650StartAndPublish.",
+  "NativeAdrenoA650Pipeline.o compiles cleanly for AArch64 and Xcode 26 Apple Clang (-mgeneral-regs-only, 0 static ctors, 0 FP/NEON, __attribute__((unused)) placement operator delete) and exports NativeAdrenoA650StartAndPublish.",
   "DaguGpuProbe.cpp passes ASan/UBSan tests covering AOP cmd-db parsing, TrustZone SCM PAS, SMMU bring-up, LLCC v2 + UBWC 4.0 programming, GX idle collapse, and dynamic 7-level OPP DVFS.",
 ]
 completion = [
@@ -448,7 +448,7 @@ evidence = [
 id = "packaging"
 status = "host-verified"
 components = []
-paths = ["scripts/package.sh", "scripts/build-dagu-drivers.py", "scripts/build-dagu-userland.py", "scripts/dagu-userland/**", "scripts/make-macos-data-seed-linux.py", "scripts/build-macos27-metal-addon.py", "scripts/dagu-updater/**", "scripts/dagu-recovery/**", "patches/**", "board.toml"]
+paths = ["scripts/package.sh", "scripts/build-dagu-drivers.py", "scripts/dagu-drivers/DaguBoardDrivers.cpp", "scripts/build-dagu-userland.py", "scripts/dagu-userland/**", "scripts/make-macos-data-seed-linux.py", "scripts/build-macos27-metal-addon.py", "scripts/dagu-updater/**", "scripts/dagu-recovery/**", "patches/**", "board.toml"]
 inputs = [
   "Primary OS profile macos-27.3-26C5035r (Mac17,11, xnu-12377.121.6) + legacy ipados-17.7.11-21H461 under [os_overrides].",
   "Local userland overlay staging (out/dagu-rootfs-overlay/) and APFS Metal/userland addon (out/dagu-userland.ngpuadd2).",
@@ -464,7 +464,7 @@ procedure = [
   "Run full XNU kernel/IPSW prelink and arm64e Mach-O codesigning on a macOS host with Xcode.",
 ]
 findings = [
-  "build-dagu-userland.py and build-dagu-drivers.py passed Stage 0 & Stage 1 runtime on macos-26 (run 52501204219: bootshim + 3 native-codesign LaunchDaemons + 60 GiB APFS Data seed + XNU 12377 bootstrap compile); build-dagu-drivers.py now detects assembled ctx.tree roots.",
+  "build-dagu-userland.py and build-dagu-drivers.py passed Stage 0, Stage 1 runtime, and archives 01-10 on macos-26 (run 52503789760); DaguBoardDrivers.cpp now places DaguBoardRegistryService outside extern C with <kern/task.h> and Xcode 26 -Werror compatibility flags.",
   "dagu-boot-healthy.c guards _POSIX_C_SOURCE to non-Apple builds so Darwin mkdtemp() and IOKit BSD headers compile cleanly under Xcode 26 SDK.",
   "dagu-updater.py self-test verifies A/B trial -> 2x boot failure auto-rollback -> rev 3 healthy commit -> payload SHA-256 tamper rejection.",
   "Legacy iPadOS 17.7.11 macOS-runner build evidence (bp11, run 48920892026) remains documented for historical reference.",

@@ -59,6 +59,8 @@ def build_cmd(source: Path, obj: Path) -> list[str]:
         "-Wno-deprecated-enum-enum-conversion",
         "-Wno-unnecessary-virtual-specifier",
         "-Wno-missing-designated-field-initializers",
+        "-Wno-deprecated-declarations",
+        "-Wno-tautological-pointer-compare",
         "-Wno-unknown-warning-option",
         "-mgeneral-regs-only",
         "-I", str(SRC_DIR),
