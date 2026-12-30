@@ -3,9 +3,7 @@
  *
  * Connects TurnipMetalCore (GpuDevice / GpuSpace / GpuScheduler / AGXDeviceUserClient)
  * to Adreno 650 hardware via GpuHardware.h (DaguTurnipRings, ArmSmmu4K walker, A650 GMU power)
- * and publishes MetalPluginName = "TurnipMetal", MetalPluginClassName = "TurnipMetalDevice".
- *
- * Selected by boot-arg `dagu-gpu-driver=turnip` (default `legacy` keeps NativeAdrenoA650StartAndPublish). */
+ * and publishes MetalPluginName = "TurnipMetal", MetalPluginClassName = "TurnipMetalDevice". */
 #ifndef DAGU_TURNIP_DEVICE_H
 #define DAGU_TURNIP_DEVICE_H
 

@@ -587,10 +587,9 @@ compat_dir.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(archive, compat_dir / "libShengUfs.a")
 
 # build-xnu-4k-baseline.sh requires build/sheng-platform-power/libShengPlatformPower.a when
-# CONFIG_XNU_SHENG_PMGR=y. Emit a non-colliding anchor plus weak fallback stubs for optional
-# board hooks declared __attribute__((weak_import)) in XNU / RamBlock / Adreno650 / DaguDrivers
-# (Darwin static ld64 requires a definition for every referenced weak_import symbol; any strong
-# definition linked in later overrides these weak defaults automatically).
+# CONFIG_XNU_SHENG_PMGR=y. Emit a non-colliding anchor plus only the minimal upstream XNU /
+# RamBlock / ArmCpu static-link weak definitions required by Darwin ld64 (dead board/legacy-GPU
+# stubs are intentionally omitted; any strong definition overrides these weak symbols).
 pmgr_dir = ROOT / "build/sheng-platform-power"
 pmgr_dir.mkdir(parents=True, exist_ok=True)
 pmgr_src = out / "DaguPmgrAnchor.cpp"
@@ -607,13 +606,6 @@ pmgr_src.write_text(
     '__attribute__((weak, visibility("hidden"))) int boot_log_export_put(uint32_t generation, uint32_t total, uint32_t offset, const void *data, uint32_t size) {\n'
     '    (void)generation; (void)total; (void)offset; (void)data; (void)size; return -1;\n'
     '}\n'
-    '__attribute__((weak, visibility("hidden"))) int native_ioa2_audio_publish(void) { return 0; }\n'
-    '__attribute__((weak, visibility("hidden"))) int native_pm_power_source_update(uint8_t soc_pct, uint16_t voltage_mv, int32_t current_ma,\n'
-    '                                                        uint32_t rem_mah, uint32_t full_mah, int32_t temp_mc,\n'
-    '                                                        uint8_t is_charging) {\n'
-    '    (void)soc_pct; (void)voltage_mv; (void)current_ma; (void)rem_mah; (void)full_mah; (void)temp_mc; (void)is_charging; return 0;\n'
-    '}\n'
-    '__attribute__((weak, visibility("hidden"))) int native_hid_publish_report(const uint8_t *report, size_t len) { (void)report; (void)len; return 0; }\n'
     '__attribute__((weak, visibility("hidden"))) void (*arm64_platform_sleep_hook)(int) = nullptr;\n'
     '__attribute__((weak, visibility("hidden"))) int (*arm64_platform_idle_enter_hook)(void *, int, int (*)(void)) = nullptr;\n'
     '__attribute__((weak, visibility("hidden"))) void (*arm64_platform_idle_resume_hook)(void *) = nullptr;\n'
@@ -621,10 +613,6 @@ pmgr_src.write_text(
     '__attribute__((weak, visibility("hidden"))) volatile uint32_t native_external_display_active = 0U;\n'
     '__attribute__((weak, visibility("hidden"))) volatile uint32_t sheng_system_sleeping = 0U;\n'
     '__attribute__((weak, visibility("hidden"))) bool sheng_sched_has_active_gpu_render(void) { return false; }\n'
-    '__attribute__((weak, visibility("hidden"))) int native_gop_handoff_call(uint32_t op, void *task, const void *in, size_t inSize, void *out, size_t outSize) {\n'
-    '    (void)op; (void)task; (void)in; (void)inSize; (void)out; (void)outSize; return -536870201;\n'
-    '}\n'
-    '__attribute__((weak, visibility("hidden"))) void *native_gop_handoff_memory(void) { return nullptr; }\n'
     '}\n',
     encoding="utf-8",
 )

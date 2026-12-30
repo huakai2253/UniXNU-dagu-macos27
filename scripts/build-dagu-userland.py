@@ -247,7 +247,7 @@ def stage_overlay(
         "device": "dagu",
         "model": "Xiaomi Pad 5 Pro 12.4 (22081281AC)",
         "soc": "SM8250-AC",
-        "os_profile": "macos-27.3-26C5035r",
+        "os_profile": "macos-27.3.1-26C91",
         "launch_daemons": staged_plists,
         "firmware_ready": ready_count,
         "firmware_total": len(EXPECTED_FIRMWARE),

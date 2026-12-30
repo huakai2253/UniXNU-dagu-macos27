@@ -11,7 +11,7 @@
 #   5. Local Offline A/B Incremental Updater (trial -> 2x fail auto-rollback -> healthy commit -> tamper block)
 #   6. TWRP-Style Touch Recovery UI + OEM Partition Firewall (ASan/UBSan + AArch64 ELF + init sh -n)
 #   7. Core-XNU AArch64 .o compile & binary static audit (0 static ctors, 0 unresolved dagu_*, 0 FP/NEON)
-#   8. NativeAdrenoA650Pipeline.cpp AArch64 .o compile & static audit (real Adreno650 + ArmSmmu4K headers)
+#   8. Adreno 650 + TurnipMetalCore ASan/UBSan & AArch64 .o static audit (pure TurnipMetal)
 #   9. Full scripts/check-dagu.py --verbose & official porting-record.py check (if available)
 set -euo pipefail
 
@@ -35,9 +35,10 @@ UNITS=(
 TMPWORK="$(mktemp -d)"
 trap 'rm -rf "$TMPWORK"' EXIT
 
-echo "=== [1/9] Device toolkit & 26C91 IPSW member fetcher self-test ==="
+echo "=== [1/9] Device toolkit, 26C91 IPSW fetcher & TurnipMetal A650 builder self-test ==="
 python3 "$ROOT/scripts/dagu-device-toolkit.py" self-test
 python3 "$ROOT/scripts/fetch-macos-ipsw-members.py" --self-test
+python3 "$ROOT/scripts/build-dagu-turnip-metal.py" --self-test
 if [[ -f "$ROOT/out/uefi/Mu-dagu-DEBUG.img" ]]; then
   python3 "$ROOT/scripts/dagu-device-toolkit.py" safe-boot --dry-run
 fi
@@ -319,9 +320,6 @@ clang --target=aarch64-linux-gnu -std=c11 -O2 -Wall -Wextra -Werror -mgeneral-re
   -I "$ROOT/scripts/dagu-gpu/ArmSmmu4K" \
   -c "$ROOT/scripts/dagu-gpu/ArmSmmu4K/ArmSmmu4KPaged.c" -o "$TMPWORK/ArmSmmu4KPaged.o"
 clang++ --target=aarch64-linux-gnu -std=c++17 -O2 -Wall -Wextra -Werror -mgeneral-regs-only \
-  -I "$PSTUB" -I "$ROOT/scripts/dagu-gpu/Adreno650" -I "$ROOT/scripts/dagu-gpu/ArmSmmu4K" \
-  -c "$ROOT/scripts/dagu-gpu/Adreno650/NativeAdrenoA650Pipeline.cpp" -o "$TMPWORK/NativeAdrenoA650Pipeline.o"
-clang++ --target=aarch64-linux-gnu -std=c++17 -O2 -Wall -Wextra -Werror -mgeneral-regs-only \
   -I "$PSTUB" -I "$ROOT/scripts/dagu-gpu/Adreno650" -I "$ROOT/scripts/dagu-gpu/ArmSmmu4K" -I "$ROOT/scripts/dagu-gpu/TurnipMetalCore" \
   -c "$ROOT/scripts/dagu-gpu/Adreno650/DaguTurnipRings.cpp" -o "$TMPWORK/DaguTurnipRings.o"
 clang++ --target=aarch64-linux-gnu -std=c++17 -O2 -Wall -Wextra -Werror -mgeneral-regs-only \
@@ -332,7 +330,6 @@ clang++ --target=aarch64-linux-gnu -std=c++17 -O2 -Wall -Wextra -Werror -mgenera
   -c "$ROOT/scripts/dagu-gpu/TurnipMetalCore/DaguIOSurfaceBridge.cpp" -o "$TMPWORK/DaguIOSurfaceBridge.o"
 GPU_AUDIT_OBJS=(
   "$TMPWORK/ArmSmmu4KPaged.o"
-  "$TMPWORK/NativeAdrenoA650Pipeline.o"
   "$TMPWORK/DaguTurnipRings.o"
   "$TMPWORK/DaguTurnipDevice.o"
   "$TMPWORK/DaguIOSurfaceBridge.o"
@@ -340,7 +337,7 @@ GPU_AUDIT_OBJS=(
 PCTORS="$(llvm-nm -C "${GPU_AUDIT_OBJS[@]}" | grep -E '__cxx_global_var_init|__cxa_atexit|_GLOBAL__sub_I' || true)"
 PINIT="$(llvm-readelf -S "${GPU_AUDIT_OBJS[@]}" 2>/dev/null | grep -E '\.init_array|\.ctors' || true)"
 PFP="$(llvm-objdump -d "${GPU_AUDIT_OBJS[@]}" | grep -E "$FP_RE" || true)"
-PNEW="$(llvm-nm -gP "$TMPWORK/NativeAdrenoA650Pipeline.o" "$TMPWORK/DaguTurnipRings.o" "$TMPWORK/DaguIOSurfaceBridge.o" | awk '$2 == "U" && $1 ~ /^_?(_Znwm|_Znam|_ZdlPv|_ZdaPv)$/' || true)"
+PNEW="$(llvm-nm -gP "$TMPWORK/DaguTurnipRings.o" "$TMPWORK/DaguIOSurfaceBridge.o" | awk '$2 == "U" && $1 ~ /^_?(_Znwm|_Znam|_ZdlPv|_ZdaPv)$/' || true)"
 [[ -z "$PCTORS" && -z "$PINIT" && -z "$PFP" && -z "$PNEW" ]] || { echo "FAIL: Adreno650/TurnipMetal static audit failed (ctors=$PCTORS init=$PINIT fp=$PFP new=$PNEW)" >&2; exit 1; }
 echo "  Adreno650 + TurnipMetalCore AArch64 .o audit: ${#GPU_AUDIT_OBJS[@]}/${#GPU_AUDIT_OBJS[@]} OK (0 static ctors, 0 FP/NEON, 0 global operator new/delete)"
 

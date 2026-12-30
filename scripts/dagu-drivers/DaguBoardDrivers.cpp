@@ -129,8 +129,6 @@ typedef int (*dagu_cpu_tick_sampler_fn)(void *ctx, uint64_t active_ticks[DAGU_EP
 static dagu_cpu_tick_sampler_fn g_cpu_tick_sampler  = nullptr;
 static void                    *g_cpu_sampler_ctx   = nullptr;
 static dagu_cpu_load_tracker_t  g_cpu_load_tracker  = {};
-/* Optional weak-linked Adreno submit diagnostic toggle (0 = fast path, 1 = diagnostic IB/coherence log) */
-extern volatile uint32_t native_adreno_diag_enabled __attribute__((weak_import));
 /* Optional weak-linked XNU scheduler load average (`bsd/kern/kern_synch.c`: struct loadavg averunnable, FSCALE=2048) */
 struct dagu_xnu_loadavg {
     uint32_t ldavg[3];
@@ -194,22 +192,16 @@ dagu_board_on_periodic_tick(OSObject *owner, IOTimerEventSource *sender)
             uint64_t total_t[DAGU_EPSS_CLUSTER_COUNT]  = { 0ULL, 0ULL, 0ULL };
             if (g_cpu_tick_sampler && g_cpu_tick_sampler(g_cpu_sampler_ctx, active_t, total_t) == 0) {
                 dagu_cpu_load_tracker_sample(&g_cpu_load_tracker, active_t, total_t, util);
-            } else if (&averunnable != nullptr && averunnable.ldavg[0] > 0U) {
-                /* XNU averunnable.ldavg[0] is fixed-point (fscale=2048): 1 runnable thread -> full Prime/Gold headroom */
+            } else if (&averunnable != nullptr) {
+                /* Real XNU scheduler load average (averunnable.ldavg[0], FSCALE=2048): scale directly to 0..100%. */
                 uint32_t scale = (averunnable.fscale > 0L) ? static_cast<uint32_t>(averunnable.fscale) : 2048U;
                 uint32_t load_pct = static_cast<uint32_t>((static_cast<uint64_t>(averunnable.ldavg[0]) * 100ULL) / scale);
                 if (load_pct > 100U) load_pct = 100U;
-                util[0] = (load_pct > 35U) ? load_pct : 35U;
-                util[1] = (load_pct > 45U) ? load_pct : 45U;
-                util[2] = (load_pct > 30U) ? load_pct : 30U;
-            } else {
-                /* Responsive non-starving fallback when neither PMU sampler nor XNU avenrun is linked:
-                 * perf mode keeps big cores ready for pure-CPU bursts (70/80%) instead of starving at 20-30%. */
-                util[0] = g_dagu_perf_mode ? 60U : 40U;
-                util[1] = g_dagu_perf_mode ? 75U : 50U;
-                util[2] = g_dagu_perf_mode ? 80U : 45U;
+                util[0] = load_pct;
+                util[1] = load_pct;
+                util[2] = load_pct;
             }
-            /* Fold compositor GPU pressure as an upper bound so heavy UI frames keep CPU ahead of GPU */
+            /* Fold live KGSL GPU compositor busy percentage as an upper bound so heavy UI frames keep CPU ahead of GPU. */
             if (gpu_load_pct > util[0]) util[0] = gpu_load_pct;
             if (gpu_load_pct > util[1]) util[1] = gpu_load_pct;
             if (gpu_load_pct > util[2]) util[2] = gpu_load_pct;
@@ -685,6 +677,13 @@ dagu_board_sync_ioregistry_telemetry(void)
     if (!g_dagu_reg_svc) return;
     int32_t temp_mc = dagu_sched_read_die_temp_mc();
     uint32_t pressure = dagu_sched_thermal_pressure_level();
+    const dagu_battery_pack_t *bp = dagu_power_get_snapshot();
+    if (bp && bp->cells_online > 0U) {
+        g_dagu_reg_svc->setProperty("DaguBatterySocPct", static_cast<uint64_t>(bp->soc_pct), 32U);
+        g_dagu_reg_svc->setProperty("DaguBatteryVoltageMv", static_cast<uint64_t>(bp->voltage_mv), 32U);
+        g_dagu_reg_svc->setProperty("DaguBatteryCurrentMa", static_cast<uint64_t>(static_cast<int64_t>(bp->current_ma)), 64U);
+        g_dagu_reg_svc->setProperty("DaguBatteryCharging", static_cast<uint64_t>(bp->is_charging), 32U);
+    }
     if (temp_mc != g_dagu_reg_last_temp_mc || pressure != g_dagu_reg_last_pressure) {
         g_dagu_reg_last_temp_mc = temp_mc;
         g_dagu_reg_last_pressure = pressure;
@@ -749,11 +748,6 @@ dagu_board_drivers_probe(void)
     int dvfs_en    = dagu_boot_arg_int("dagu-dvfs", 1);
     int bl_pct     = dagu_boot_arg_int("dagu-bl-pct", 65);
     g_dagu_perf_mode = dagu_boot_arg_int("dagu-perf", 1);
-    int gpu_fast   = dagu_boot_arg_int("dagu-gpu-fast", 1);
-    int gpu_diag   = dagu_boot_arg_int("dagu-gpu-diag", 0);
-    if (&native_adreno_diag_enabled != nullptr) {
-        native_adreno_diag_enabled = (gpu_diag || !gpu_fast) ? 1U : 0U;
-    }
 
     /* Per-module live isolation overrides (default to global dagu-hw-live) */
     int live_gpu   = dagu_boot_arg_int("dagu-live-gpu",   live);

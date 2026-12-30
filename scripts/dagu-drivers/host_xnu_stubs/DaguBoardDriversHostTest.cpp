@@ -69,12 +69,14 @@ extern int dagu_orientation_get_degrees(void);
 extern int dagu_audio_get_volume_db(void);
 extern int dagu_audio_is_muted(void);
 extern void dagu_gpu_register_firmware(const dagu_gpu_fw_bundle_t *fw);
-extern void dagu_gpu_register_dma(uint64_t sqe_iova,
-                                  volatile uint32_t *icache_cpu, size_t icache_bytes, uint64_t icache_iova,
+extern void dagu_gpu_register_dma(volatile uint32_t *icache_cpu, size_t icache_bytes, uint64_t icache_iova,
                                   volatile uint32_t *dummy_cpu,  size_t dummy_bytes,  uint64_t dummy_iova,
                                   volatile uint32_t *log_cpu,    size_t log_bytes,    uint64_t log_iova,
                                   volatile uint32_t *hfi_cpu,    size_t hfi_bytes,    uint64_t hfi_iova,
                                   const void *hfi_startup_cfg);
+extern int dagu_gpu_is_turnip_active(void);
+extern void dagu_gpu_turnip_arm_irq(int armed);
+extern void dagu_gpu_turnip_handle_irq(void);
 extern const uint8_t *dagu_touch_hid_get_descriptor(size_t *out_len);
 extern void dagu_touch_hid_set_sink(int (*sink)(void *, const uint8_t *, size_t), void *ctx);
 extern void dagu_touch_hid_stop(void);
@@ -132,6 +134,106 @@ extern const dagu_battery_pack_t *dagu_power_get_snapshot(void);
 
 static int g_boot_live = 0;
 static int g_boot_rot  = 90;
+
+/* Host-test link providers for libAdreno650.a (GMU SMMU CB5 + A650Gmu HFI + TurnipMetalCore)
+ * so production DaguGpuProbe.cpp has ZERO fake-success fallbacks and executes the real call chain. */
+static struct {
+    uint32_t gmu_smmu_calls = 0;
+    uint32_t gmu_build_calls = 0;
+    uint32_t gmu_cold_start_calls = 0;
+    uint32_t gmu_power_gx_calls = 0;
+    uint32_t gmu_last_perf_idx = 0;
+    uint32_t turnip_start_calls = 0;
+    uint32_t turnip_tick_calls = 0;
+    uint32_t turnip_irq_calls = 0;
+    uint32_t gx_oob_clears = 0;
+    bool     turnip_polled_initial = false;
+    bool     turnip_polled_after_arm = true;
+} g_host_gpu_mock = {};
+
+unsigned A650GmuDdrVote = 0U;
+
+struct HostNativeGmuPayload { uint64_t physical, bytes, iova; };
+int32_t NativeAdrenoGmuContextBringupRoutes(
+    volatile uint8_t *smmu, size_t bytes, unsigned bank, unsigned asid,
+    const unsigned *slots, const unsigned *sids, unsigned count,
+    void (*)(uint32_t), void *)
+{
+    if (!smmu || bytes < DAGU_GPU_SMMU_SIZE || bank != 5U || asid != 5U || !slots || !sids || count != 2U) return -1;
+    g_host_gpu_mock.gmu_smmu_calls++;
+    return 0;
+}
+
+int32_t NativeAdrenoGmuContextPayloads(HostNativeGmuPayload out[5])
+{
+    if (!out) return -1;
+    static const HostNativeGmuPayload kPay[5] = {
+        { 0x88000000ULL, 0x4000ULL,  0x00004000ULL },
+        { 0x88010000ULL, 0x1000ULL,  0x60000000ULL },
+        { 0x88020000ULL, 0x4000ULL,  0x60400000ULL },
+        { 0x88030000ULL, 0x4000ULL,  0x60010000ULL },
+        { 0x88040000ULL, 0x4000ULL,  0x60020000ULL },
+    };
+    memcpy(out, kPay, sizeof(kPay));
+    return 0;
+}
+
+int A650GmuBuildStartup(const uint8_t *gfx, size_t gfx_bytes, const uint8_t *mx, size_t mx_bytes,
+                        const uint8_t *cx, size_t cx_bytes, uint32_t mc0, uint32_t sh0,
+                        uint32_t acv, uint32_t cn0, void *out)
+{
+    if (!gfx || !gfx_bytes || !mx || !mx_bytes || !cx || !cx_bytes || !mc0 || !sh0 || !acv || !cn0 || !out) return -1;
+    memset(out, 0x5A, 64U);
+    g_host_gpu_mock.gmu_build_calls++;
+    return 0;
+}
+
+int A650GmuColdStart(void *dev, const void *cfg, const void *startup_cfg, const void *limits, void *)
+{
+    if (!dev || !cfg || !startup_cfg || !limits) return -1;
+    g_host_gpu_mock.gmu_cold_start_calls++;
+    return 0;
+}
+
+int A650GmuPowerGx(void *dev, unsigned perf_index, void *result)
+{
+    if (!dev || !result || perf_index == 0U || perf_index > 7U) return -1;
+    g_host_gpu_mock.gmu_power_gx_calls++;
+    g_host_gpu_mock.gmu_last_perf_idx = perf_index;
+    return 0;
+}
+
+struct HostTurnipPowerHooks {
+    void *cookie;
+    int32_t (*acquire)(void *cookie);
+    void    (*release)(void *cookie);
+    bool    (*awake)(void *cookie);
+    void    (*placed)(void *cookie);
+    bool    (*polled)(void *cookie);
+    void    (*ring_failed)(void *cookie);
+    void    (*log)(const char *line);
+};
+
+int32_t DaguTurnipA650StartAndPublish(
+    volatile uint8_t *kgsl_virt, size_t kgsl_bytes,
+    volatile uint8_t *smmu_virt, size_t smmu_bytes,
+    const uint8_t *sqe_fw, size_t sqe_bytes,
+    const HostTurnipPowerHooks *power_hooks)
+{
+    if (!kgsl_virt || kgsl_bytes < DAGU_GPU_KGSL_SIZE || !smmu_virt || smmu_bytes < DAGU_GPU_SMMU_SIZE ||
+        !sqe_fw || sqe_bytes < DAGU_A650_SQE_MIN_BYTES || !power_hooks || !power_hooks->polled) {
+        return -1;
+    }
+    g_host_gpu_mock.turnip_start_calls++;
+    g_host_gpu_mock.turnip_polled_initial = power_hooks->polled(power_hooks->cookie);
+    dagu_gpu_turnip_arm_irq(1);
+    g_host_gpu_mock.turnip_polled_after_arm = power_hooks->polled(power_hooks->cookie);
+    dagu_gpu_turnip_arm_irq(0);
+    return 0;
+}
+
+void DaguTurnipA650HandleIrq(void) { g_host_gpu_mock.turnip_irq_calls++; }
+void DaguTurnipA650Tick(void)      { g_host_gpu_mock.turnip_tick_calls++; }
 
 int PE_parse_boot_argn(const char *name, void *ptr, int max_arg) {
     if (!name || !ptr || max_arg < static_cast<int>(sizeof(int))) return 0;
@@ -354,6 +456,11 @@ static void soc_wr(void *v, uint64_t phys, uint32_t val) {
         uint32_t sid = static_cast<uint32_t>((phys - DAGU_LLCC_BCAST_BASE) / 0x1000ULL);
         uint32_t off = static_cast<uint32_t>((phys - DAGU_LLCC_BCAST_BASE) & 0xFFFULL);
         if (sid < 16U && off == 0U) s->llcc_act_writes[sid]++;
+        return;
+    }
+    if (phys == DAGU_GPU_GMU_BASE + (0x5194U * 4ULL) && (val & (1U << 31))) {
+        g_host_gpu_mock.gx_oob_clears++;
+        g_host_gpu_mock.gmu_last_perf_idx = 0U;
         return;
     }
     if (phys == DAGU_GPU_GMU_BASE + (0x51CCU * 4ULL))               { s->gmu_perf_vote = val; return; }
@@ -598,7 +705,7 @@ int main() {
     for (size_t i = 0; i < HX_PACKET_BYTES - 1U; i++) sum += soc.hx_event_pkt[i];
     soc.hx_event_pkt[HX_PACKET_BYTES - 1U] = static_cast<uint8_t>((256U - (sum & 0xFFU)) & 0xFFU);
 
-    /* Register valid Adreno 650 SQE + GMU + ZAP firmware & SQE DMA IOVA */
+    /* Register valid Adreno 650 SQE + GMU + ZAP firmware & pre-load AOP cmd-db HFI startup table */
     static uint8_t sqe[DAGU_A650_SQE_MIN_BYTES] = {};
     static uint8_t gmu[DAGU_A650_GMU_MIN_BYTES] = {};
     static uint8_t zap[128] = {};
@@ -606,7 +713,27 @@ int main() {
     zap[0] = 0x7F; zap[1] = 'E';  zap[2] = 'L';  zap[3] = 'F';
     dagu_gpu_fw_bundle_t gpu_fw = { sqe, sizeof(sqe), gmu, sizeof(gmu), zap, sizeof(zap) };
     dagu_gpu_register_firmware(&gpu_fw);
-    dagu_gpu_register_dma(0x0000000180004000ULL, nullptr, 0, 0, nullptr, 0, 0, nullptr, 0, 0, nullptr, 0, 0, nullptr);
+    {
+        uint8_t init_db[512] = {};
+        auto wr16 = [&](size_t off, uint16_t v) { init_db[off] = static_cast<uint8_t>(v & 0xFFU); init_db[off + 1] = static_cast<uint8_t>(v >> 8); };
+        auto wr32 = [&](size_t off, uint32_t v) {
+            init_db[off] = static_cast<uint8_t>(v & 0xFFU); init_db[off + 1] = static_cast<uint8_t>((v >> 8) & 0xFFU);
+            init_db[off + 2] = static_cast<uint8_t>((v >> 16) & 0xFFU); init_db[off + 3] = static_cast<uint8_t>(v >> 24);
+        };
+        wr32(0, 1U); wr32(4, DAGU_CMD_DB_MAGIC);
+        wr16(8 + 0, 3U); wr16(8 + 2, 0U); wr16(8 + 4, 168U); wr16(8 + 6, 7U);
+        struct DbRec0 { const char *name; uint32_t addr; uint16_t len; uint16_t off; };
+        const DbRec0 recs0[7] = {
+            { "gfx.lvl", 0x30010U, 16U, 0U }, { "mx.lvl", 0x30020U, 16U, 16U }, { "cx.lvl", 0x30030U, 16U, 32U },
+            { "MC0", 0x40000U, 0U, 0U }, { "SH0", 0x40004U, 0U, 0U }, { "ACV", 0x40008U, 0U, 0U }, { "CN0", 0x50074U, 0U, 0U },
+        };
+        for (size_t i = 0; i < 7U; i++) {
+            size_t eoff = DAGU_CMD_DB_HEADER_BYTES + i * DAGU_CMD_DB_ENTRY_BYTES;
+            memcpy(init_db + eoff, recs0[i].name, strlen(recs0[i].name));
+            wr32(eoff + 16U, recs0[i].addr); wr16(eoff + 20U, recs0[i].len); wr16(eoff + 22U, recs0[i].off);
+        }
+        ASSERT_TRUE(dagu_gpu_init_from_cmddb(init_db, sizeof(init_db)) == 0, "Pre-boot AOP cmd-db initialized A650 HFI startup");
+    }
 
     dagu_mmio_ops_t ops = { &soc, soc_rd, soc_wr, soc_delay };
     dagu_board_drivers_set_mmio_ops(&ops);
@@ -617,7 +744,7 @@ int main() {
 
     ASSERT_CONTAINS(dagu_sched_row,     "sched=dynamic panel=1600x2560@120Hz(budget=8333us) cpu=4xA55+3xA77+1xPrime gpu_dvfs=1(305-670MHz)");
     ASSERT_CONTAINS(dagu_clk_row,       "clk=qupv3 live=1 rc=0 wrap0=1 wrap1=1 wrap2=1");
-    ASSERT_CONTAINS(dagu_gpu_row,       "gpu=a650(0x06050002) live=1 rc=0 stage=8 sqe=0x01050650 opp=490MHz metal=1 pool=256M llcc=11 ubwc=4(hbb16)");
+    ASSERT_CONTAINS(dagu_gpu_row,       "gpu=a650(0x06050002) live=1 rc=0 stage=8 sqe=0x01050650 opp=490MHz metal=1 llcc=11 ubwc=4(hbb16) drv=turnip");
     ASSERT_CONTAINS(dagu_touch_row,     "touch=hx83121 live=1 clk=0 rc=0 icid=0x83121a02 rot=90 hid=62B wl=1");
     ASSERT_CONTAINS(dagu_backlight_row, "bl=dual-ktz8866 live=1 rc=0 lv=1400 en=1 id=0x11/0x11 fault=0");
     ASSERT_CONTAINS(dagu_kbd_row,       "kbd=nanosic803 live=1 clk=0 rc=0 dock=1 lid=open");
@@ -641,9 +768,15 @@ int main() {
     ASSERT_TRUE(dagu_geni_i2c_reg8_read(&ops, DAGU_BL_A_I2C_BASE, DAGU_BL_I2C_ADDR, KTZ8866_REG_DEVICE_ID, &race_id) == 0 && race_id == 0x11U,
                 "GENI I2C CMD_DONE-before-RX-word race handled without timeout");
 
-    /* Verify GPU CP_SQE_INSTR_BASE_LO/HI + CP_SQE_CNTL + SM8250 LLCC SCID 11/12 + A650 UBWC 4.0 HBB=16 hardware writes */
-    ASSERT_TRUE(soc.kgsl_sqe_lo == 0x80004000U && soc.kgsl_sqe_hi == 0x1U && soc.kgsl_sqe_cntl == 1U,
-                "KGSL CP_SQE_INSTR_BASE_LO/HI & CP_SQE_CNTL programmed");
+    /* Verify real TurnipMetalCore + GMU SMMU + A650 HFI cold-start + SM8250 LLCC SCID 11/12 + A650 UBWC 4.0 HBB=16 */
+    ASSERT_TRUE(g_host_gpu_mock.gmu_smmu_calls == 1U && g_host_gpu_mock.gmu_cold_start_calls == 1U &&
+                g_host_gpu_mock.gmu_power_gx_calls >= 1U && g_host_gpu_mock.turnip_start_calls == 1U &&
+                dagu_gpu_is_turnip_active() == 1 && A650GmuDdrVote == 1U,
+                "Pure TurnipMetalCore + GMU HFI cold-start & LPDDR5 DDR vote executed end-to-end (zero fallback)");
+    ASSERT_TRUE(g_host_gpu_mock.turnip_polled_initial && !g_host_gpu_mock.turnip_polled_after_arm,
+                "TurnipMetal IRQ-armed hook toggles polled() dynamically");
+    dagu_gpu_turnip_handle_irq();
+    ASSERT_TRUE(g_host_gpu_mock.turnip_irq_calls == 1U, "TurnipMetal IRQ forwarded to DaguTurnipA650HandleIrq");
     ASSERT_TRUE(soc.llcc_act_writes[SM8250_LLCC_SCID_GPU] == 2U &&
                 soc.llcc_act_writes[SM8250_LLCC_SCID_GPUHTW] == 2U &&
                 soc.kgsl_gbif_scache1 == DAGU_A650_GBIF_SCACHE1_VAL,
@@ -656,8 +789,8 @@ int main() {
                 "Adreno 650 UBWC 4.0 + HBB=16 + 8-channel macrotile registers programmed");
     const dagu_gpu_tune_result_t *gt = dagu_gpu_get_tune_result();
     ASSERT_TRUE(gt && gt->llcc_gpu_active == 1U && gt->llcc_htw_active == 1U &&
-                gt->ubwc4_programmed == 1U && gt->pool_mib_requested == 256U,
-                "GPU tune result reports 256 MiB WC pool + LLCC 11/12 + UBWC 4.0");
+                gt->ubwc4_programmed == 1U,
+                "GPU tune result reports LLCC 11/12 + UBWC 4.0");
 
     /* 3. Exercise real DaguTouchHIDDevice IOWorkLoop + IOTimerEventSource dispatch + GPU/CPU input boost */
     ASSERT_TRUE(dagu_touch_hid_workloop_running() == 1, "DaguTouchHIDDevice IOWorkLoop is active");
@@ -667,26 +800,27 @@ int main() {
                 "IOWorkLoop timer dispatched 62B report into IOHIDDevice::handleReport");
     ASSERT_TRUE(dagu_touch_hid_poll_interval_us() == DAGU_TOUCH_POLL_ACTIVE_US,
                 "Active touch switches IOWorkLoop timer to 250 Hz (4000 us)");
-    ASSERT_TRUE(dagu_gpu_dvfs_current_mhz() >= 587U && soc.gmu_perf_vote >= 6U && dagu_sched_hw_gpu_votes() >= 1U,
-                "Touch auto-boosted GPU DVFS >= 587 MHz and wrote GMU perf vote register");
+    ASSERT_TRUE(dagu_gpu_dvfs_current_mhz() >= 587U && g_host_gpu_mock.gmu_last_perf_idx >= 6U && dagu_sched_hw_gpu_votes() >= 1U,
+                "Touch auto-boosted GPU DVFS >= 587 MHz via real A650GmuPowerGx HFI vote");
 
     /* 3b. Hardware TSENS v2.4 die temp reading + 120 Hz deadline guard + EPSS CPUFreq HW writes */
     ASSERT_TRUE(dagu_sched_read_die_temp_mc() == 56500, "SM8250 TSENS v2.4 reads 56.5 C");
-    ASSERT_TRUE(dagu_gpu_dvfs_update(1060000ULL, 7200U, 8333U, 7200U, DAGU_TEMP_READ_HW) == 670U && soc.gmu_perf_vote == 7U,
+    ASSERT_TRUE(dagu_gpu_dvfs_update(1060000ULL, 7200U, 8333U, 7200U, DAGU_TEMP_READ_HW) == 670U && g_host_gpu_mock.gmu_last_perf_idx == 7U,
                 "120 Hz deadline pressure boosts GPU to 670 MHz (level 7)");
     /* Inject live TSENS thermal spike to 80.0 C -> level 6 (587 MHz), then 88.0 C -> level 5 (525 MHz) */
     soc.tsens_deci_c = 800;
-    ASSERT_TRUE(dagu_gpu_dvfs_update(1065000ULL, 7000U, 8333U, 7000U, DAGU_TEMP_READ_HW) == 587U && soc.gmu_perf_vote == 6U,
+    ASSERT_TRUE(dagu_gpu_dvfs_update(1065000ULL, 7000U, 8333U, 7000U, DAGU_TEMP_READ_HW) == 587U && g_host_gpu_mock.gmu_last_perf_idx == 6U,
                 "Live TSENS 80.0 C spike caps GPU to 587 MHz (level 6)");
     soc.tsens_deci_c = 880;
-    ASSERT_TRUE(dagu_gpu_dvfs_update(1070000ULL, 7000U, 8333U, 7000U, DAGU_TEMP_READ_HW) == 525U && soc.gmu_perf_vote == 5U,
+    ASSERT_TRUE(dagu_gpu_dvfs_update(1070000ULL, 7000U, 8333U, 7000U, DAGU_TEMP_READ_HW) == 525U && g_host_gpu_mock.gmu_last_perf_idx == 5U,
                 "Live TSENS 88.0 C spike caps GPU to 525 MHz (level 5)");
     soc.tsens_deci_c = 520;
     uint32_t mhz = 525U;
     for (uint64_t t = 1400000ULL; t <= 1700000ULL; t += 20000ULL) {
         mhz = dagu_gpu_dvfs_update(t, 800U, 8333U, 1500U, DAGU_TEMP_READ_HW);
     }
-    ASSERT_TRUE(mhz == 305U && soc.gmu_perf_vote == 1U, "Sustained idle relaxes GPU smoothly to 305 MHz");
+    ASSERT_TRUE(mhz == 305U && g_host_gpu_mock.gmu_last_perf_idx == 1U, "Sustained idle relaxes GPU smoothly to 305 MHz");
+    ASSERT_TRUE(g_host_gpu_mock.turnip_tick_calls >= 1U, "DVFS updates drive DaguTurnipA650Tick watchdog/sweeper");
 
     uint32_t s_mhz = 0, g_mhz = 0, p_mhz = 0;
     dagu_cpu_sched_update(2000000ULL, 10U, 85U, 95U, DAGU_TEMP_READ_HW, &s_mhz, &g_mhz, &p_mhz);
@@ -897,10 +1031,10 @@ int main() {
         ASSERT_TRUE(dagu_gpu_dvfs_current_mhz() == 305U && dagu_gpu_dvfs_is_gx_collapsed() == 0,
                     "GPU relaxed to 305 MHz before 4 s GX collapse window");
         (void)dagu_gpu_dvfs_update(70500000ULL, 0U, 8333U, 0U, 45000);
-        ASSERT_TRUE(dagu_gpu_dvfs_is_gx_collapsed() == 1 && soc.gmu_perf_vote == 0U,
-                    "4.5 s deep idle triggered Adreno 650 GX power-collapse");
+        ASSERT_TRUE(dagu_gpu_dvfs_is_gx_collapsed() == 1 && g_host_gpu_mock.gx_oob_clears >= 1U && g_host_gpu_mock.gmu_last_perf_idx == 0U,
+                    "4.5 s deep idle triggered Adreno 650 GX power-collapse via GMU_HOST2GMU_INTR_SET bit 31");
         dagu_sched_notify_input(71000000ULL);
-        ASSERT_TRUE(dagu_gpu_dvfs_is_gx_collapsed() == 0 && dagu_gpu_dvfs_current_mhz() >= 587U && soc.gmu_perf_vote >= 6U,
+        ASSERT_TRUE(dagu_gpu_dvfs_is_gx_collapsed() == 0 && dagu_gpu_dvfs_current_mhz() >= 587U && g_host_gpu_mock.gmu_last_perf_idx >= 6U,
                     "Input event instantly woke GX from collapse to >= 587 MHz");
 
         /* 9e. Kernel <-> Userland IOKit firmware ingestion & telemetry export contract

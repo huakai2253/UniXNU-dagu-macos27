@@ -4,7 +4,6 @@
  *
  * Brings up QUPv3 Wrap0 SE1/SE3 clocks, initializes all 4 CS35L41 smart amplifiers (TL/TR/BR/BL),
  * applies display-orientation stereo routing, initializes the LPASS Tertiary TDM PCM ring buffer,
- * connects optional weak-imported `native_ioa2_audio_publish` (NativeIOA2Audio / IOAudio2Family),
  * and monitors fatal speaker faults with synchronized amp + PCM emergency mute.
  */
 #include <IOKit/IOLib.h>
@@ -25,7 +24,6 @@
 extern "C" {
 
 extern const dagu_mmio_ops_t *dagu_board_get_mmio_ops(void);
-extern int native_ioa2_audio_publish(void) __attribute__((weak_import));
 
 static dagu_cs35l41_quad_state_t g_dagu_amp_st = {};
 static dagu_pcm_ring_t           g_dagu_pcm_ring = {};
@@ -73,7 +71,6 @@ dagu_audio_service_start(int live, int rot_deg, char *row_out, size_t row_cap)
     dagu_audio_orientation_t arot = (rot_deg == 90) ? DAGU_AUDIO_ROT_90 :
                                     (rot_deg == 180) ? DAGU_AUDIO_ROT_180 :
                                     (rot_deg == 270) ? DAGU_AUDIO_ROT_270 : DAGU_AUDIO_ROT_0;
-    int has_ioa2 = (&native_ioa2_audio_publish != nullptr) ? 1 : 0;
 
     if (!live) {
         const dagu_amp_desc_t *t = dagu_cs35l41_topology();
@@ -81,8 +78,8 @@ dagu_audio_service_start(int live, int rot_deg, char *row_out, size_t row_cap)
         if (row_out && row_cap) {
             snprintf(
                 row_out, row_cap,
-                "audio=4x-cs35l41 live=0 se3(0x%02x/0x%02x) se1(0x%02x/0x%02x) ipk=0x%02x tdm=48k ioa2=%d",
-                t[0].i2c_addr, t[1].i2c_addr, t[2].i2c_addr, t[3].i2c_addr, ipk, has_ioa2
+                "audio=4x-cs35l41 live=0 se3(0x%02x/0x%02x) se1(0x%02x/0x%02x) ipk=0x%02x tdm=48k",
+                t[0].i2c_addr, t[1].i2c_addr, t[2].i2c_addr, t[3].i2c_addr, ipk
             );
         }
         return 0;
@@ -100,9 +97,6 @@ dagu_audio_service_start(int live, int rot_deg, char *row_out, size_t row_cap)
     }
     uint32_t faults = dagu_cs35l41_quad_check_faults(&ops, &g_dagu_amp_st);
     if (faults) g_dagu_pcm_ring.emergency_muted = 1U;
-    if (rc == 0 && has_ioa2) {
-        (void)native_ioa2_audio_publish();
-    }
 
     if (row_out && row_cap) {
         snprintf(

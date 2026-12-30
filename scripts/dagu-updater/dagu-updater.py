@@ -262,7 +262,7 @@ def pack_update(
         "device": "dagu",
         "model": "Xiaomi Pad 5 Pro 12.4 (22081281AC)",
         "soc": "SM8250-AC",
-        "os_profile": "macos-27.3-26C5035r",
+        "os_profile": "macos-27.3.1-26C91",
         "revision": int(revision),
         "signed": bool(sign_key is not None),
         "files": files_meta,

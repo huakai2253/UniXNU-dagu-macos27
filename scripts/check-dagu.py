@@ -7,7 +7,7 @@ Covers:
   - uefi:      Mu-Silicium daguPkg, XBL firmware preflight, SHA-256, dagu.dtb FDT, WSL script LF
   - swpac:     3-tier Software PAC (runs 15 Tier 1 unit tests, patch series, timebase, boot args)
   - ufs:       SM8250 UFS 3.1 storage, userdata LBA 0x290000, VerifiedRoot, bsd_init glue hook
-  - gpu:       Adreno 650 KGSL/GMU/SMMU4K, NativeAdrenoMetal addon (NGPUADD2 round-trip), defconfig
+  - gpu:       Adreno 650 KGSL/GMU/SMMU4K, TurnipMetalCore + TurnipMetal.bundle (NGPUADD2 round-trip), defconfig
   - touch:     Himax HX83121 SPI protocol & 10-finger 1600x2560 checksum/clamp vector tests
   - backlight: Dual KTZ8866A/B I2C lockstep 11-bit latch & perceptual gamma curve tests
   - wireless:  QCA6390 Wi-Fi 6 PCIe0/MHI + Bluetooth 5.2 SE5 UART HCI H4 / 3 Mbps tests
@@ -262,19 +262,23 @@ class DiagnosticsRunner:
         sub = "gpu"
         gpu_dir = ROOT / "scripts/dagu-gpu/Adreno650"
         expected_cpps = [
-            "NativeAdrenoGpuContext.cpp", "NativeAdrenoSmmuContext.cpp", "NativeAdrenoSmmuMemory.cpp",
+            "NativeAdrenoGmuContext.cpp", "NativeAdrenoGmuMemory.cpp",
+            "NativeAdrenoSmmuContext.cpp", "NativeAdrenoSmmuMemory.cpp",
             "NativeAdrenoMemory.cpp", "NativeAdrenoCpu.cpp", "NativeAdrenoVm.cpp",
-            "NativeAdrenoRing.cpp", "NativeAdrenoSubmit.cpp", "NativeAdrenoTimer.cpp",
-            "NativeAdrenoUserClient.cpp", "NativeAdrenoPublish.cpp", "NativeAdrenoCpInit.cpp",
-            "NativeAdrenoIrq.cpp", "NativeAdrenoGmuContext.cpp", "NativeAdrenoGmuMemory.cpp",
-            "NativeAdrenoA650Pipeline.cpp", "DaguTurnipRings.cpp", "DaguTurnipDevice.cpp",
+            "DaguTurnipRings.cpp", "DaguTurnipDevice.cpp",
+        ]
+        legacy_removed = [
+            "NativeAdrenoA650Pipeline.cpp", "NativeAdrenoPublish.cpp", "NativeAdrenoRing.cpp",
+            "NativeAdrenoSubmit.cpp", "NativeAdrenoUserClient.cpp", "NativeAdrenoGpuContext.cpp",
         ]
         missing_cpp = [f for f in expected_cpps if not (gpu_dir / f).is_file()]
+        stale_legacy = [f for f in legacy_removed if (gpu_dir / f).is_file()]
         has_gmu = (ROOT / "scripts/dagu-gpu/A650Gmu.c").is_file() and (ROOT / "scripts/dagu-gpu/A650Gmu.h").is_file()
         has_smmu = (ROOT / "scripts/dagu-gpu/ArmSmmu4K/ArmSmmu4KPaged.c").is_file() and bool(list((ROOT / "scripts/dagu-gpu/ArmSmmu4K").glob("ArmSmmu4K*.c")))
         has_gpu_h = (ROOT / "scripts/dagu-drivers/DaguGpuAdreno650.h").is_file()
-        self.record(sub, "Adreno 650 + GMU + ArmSmmu4K sources", not missing_cpp and has_gmu and has_smmu and has_gpu_h,
-                    f"cpps={len(expected_cpps)-len(missing_cpp)}/{len(expected_cpps)}, A650Gmu.c+h={has_gmu}, ArmSmmu4KPaged={has_smmu}, DaguGpuAdreno650.h={has_gpu_h}")
+        self.record(sub, "Adreno 650 GMU + ArmSmmu4KPaged + pure TurnipMetal sources",
+                    not missing_cpp and not stale_legacy and has_gmu and has_smmu and has_gpu_h,
+                    f"cpps={len(expected_cpps)-len(missing_cpp)}/{len(expected_cpps)}, stale_legacy={stale_legacy}, A650Gmu={has_gmu}, ArmSmmu4KPaged={has_smmu}")
 
         turnip_dir = ROOT / "scripts/dagu-gpu/TurnipMetalCore"
         expected_turnip = [
@@ -287,19 +291,25 @@ class DiagnosticsRunner:
         missing_tm = [f for f in expected_turnip if not (turnip_dir / f).is_file()]
         build_gpu_py = self.read_text("scripts/build-dagu-adreno650.py")
         probe_cpp = self.read_text("scripts/dagu-drivers/DaguGpuProbe.cpp")
-        pub_cpp = self.read_text("scripts/dagu-gpu/Adreno650/NativeAdrenoPublish.cpp")
+        tm_builder = ROOT / "scripts/build-dagu-turnip-metal.py"
         tm_wired = (
             not missing_tm
             and "DaguTurnipRings" in build_gpu_py
             and "DaguTurnipDevice" in build_gpu_py
             and "_DaguTurnipA650StartAndPublish" in build_gpu_py
-            and "dagu-gpu-driver" in probe_cpp
+            and "NativeAdrenoA650StartAndPublish" not in build_gpu_py
+            and "NativeAdrenoA650StartAndPublish" not in probe_cpp
             and "DaguTurnipA650StartAndPublish" in probe_cpp
-            and "NativeAdrenoLegacyUserClient" in pub_cpp
+            and tm_builder.is_file()
             and (ROOT / "scripts/dagu-gpu/tests/a650/GpuMachine.h").is_file()
         )
-        self.record(sub, "TurnipMetalCore dual-track A650 kernel bridge", tm_wired,
-                    f"core={len(expected_turnip)-len(missing_tm)}/{len(expected_turnip)}, dagu-gpu-driver=turnip|legacy, A650 GpuMachine test ready")
+        self.record(sub, "Pure TurnipMetalCore + A650 TurnipMetal.bundle wiring (zero dual-track)", tm_wired,
+                    f"core={len(expected_turnip)-len(missing_tm)}/{len(expected_turnip)}, single-track TurnipMetal + build-dagu-turnip-metal.py")
+
+        if tm_builder.is_file():
+            rtm = subprocess.run([sys.executable, str(tm_builder), "--self-test"], cwd=ROOT, capture_output=True, text=True)
+            last_tm = (rtm.stdout + rtm.stderr).strip().splitlines()[-1] if (rtm.stdout + rtm.stderr).strip() else f"rc={rtm.returncode}"
+            self.record(sub, "build-dagu-turnip-metal A650 self-test", rtm.returncode == 0, last_tm)
 
         board = self.load_toml("board.toml")
         defcfg = self.read_text("configs/dagu_macos_defconfig")
@@ -320,8 +330,8 @@ class DiagnosticsRunner:
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             sample = [
-                ("Library/GPUBundles/NativeAdrenoMetal.bundle/Info.plist", 0o644, b"<plist/>"),
-                ("Library/GPUBundles/NativeAdrenoMetal.bundle/NativeAdrenoMetal", 0o755, b"\xcf\xfa\xed\xfe" * 32),
+                ("GPUBundles/TurnipMetal.bundle/Contents/Info.plist", 0o644, b"<plist/>"),
+                ("GPUBundles/TurnipMetal.bundle/Contents/MacOS/TurnipMetal", 0o755, b"\xcf\xfa\xed\xfe" * 32),
             ]
             blob = mod.pack_ngpuadd2(sample)
             with tempfile.NamedTemporaryFile(delete=False) as tf:

@@ -23,9 +23,6 @@
 extern "C" {
 
 extern const dagu_mmio_ops_t *dagu_board_get_mmio_ops(void);
-extern int native_pm_power_source_update(uint8_t soc_pct, uint16_t voltage_mv, int32_t current_ma,
-                                         uint32_t rem_mah, uint32_t full_mah, int32_t temp_mc,
-                                         uint8_t is_charging) __attribute__((weak_import));
 
 static dagu_battery_pack_t g_dagu_batt_pack = {};
 
@@ -33,16 +30,7 @@ int
 dagu_power_service_poll(void)
 {
     const dagu_mmio_ops_t *mmio = dagu_board_get_mmio_ops();
-    int rc = dagu_bq27_poll_dual_pack(mmio, &g_dagu_batt_pack);
-    if (rc >= 0 && &native_pm_power_source_update != nullptr) {
-        (void)native_pm_power_source_update(
-            g_dagu_batt_pack.soc_pct, g_dagu_batt_pack.voltage_mv,
-            g_dagu_batt_pack.current_ma, g_dagu_batt_pack.rem_cap_mah,
-            g_dagu_batt_pack.full_cap_mah, g_dagu_batt_pack.max_temp_mc,
-            g_dagu_batt_pack.is_charging
-        );
-    }
-    return rc;
+    return dagu_bq27_poll_dual_pack(mmio, &g_dagu_batt_pack);
 }
 
 int

@@ -166,8 +166,6 @@ kernel_args = [
   "dagu-perf=1",
   "dagu-input-boost=1",
   "dagu-gpu=1",
-  "dagu-gpu-fast=1",
-  "dagu-gpu-pool=192",
   "gpu-addon=1",
   "fb-gpu=1",
   "dagu-touch=1",
@@ -205,8 +203,6 @@ kernel_args = [
   "dagu-perf=1",
   "dagu-input-boost=1",
   "dagu-gpu=1",
-  "dagu-gpu-fast=1",
-  "dagu-gpu-pool=192",
   "gpu-addon=1",
   "fb-gpu=1",
   "dagu-touch=1",
@@ -281,7 +277,7 @@ dtb = "device:bootimg/dagu.dtb"
 unixnu = "../UniXNU"
 
 [package.defconfig]
-"macos-27.3-26C5035r" = "dagu_macos_defconfig"
+"macos-27.3.1-26C91" = "dagu_macos_defconfig"
 "ipados-17.7.11-21H461" = "dagu_defconfig"
 
 # ============================================================================

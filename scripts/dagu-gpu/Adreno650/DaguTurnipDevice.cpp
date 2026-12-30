@@ -32,7 +32,7 @@ struct DaguTurnipPlacement {};
 inline void *operator new(size_t, DaguTurnipPlacement, void *ptr) noexcept { return ptr; }
 __attribute__((unused)) inline void operator delete(void *, DaguTurnipPlacement, void *) noexcept {}
 
-/* IOKit service published for Metal / OpenGL discovery when dagu-gpu-driver=turnip. */
+/* IOKit service published for TurnipMetal / OpenGL discovery on Adreno 650. */
 class DaguTurnipGpuService final : public IOService {
     OSDeclareFinalStructors(DaguTurnipGpuService)
 public:
@@ -473,7 +473,7 @@ DaguTurnipA650StartAndPublish(
     rt->walker.context_offset = prog_res.context_offset;
 
     static const ArmSmmu4KStream kA650GpuStreams[4] = {
-        { 2U, 0x0000U }, { 3U, 0x0001U }, { 4U, 0x0002U }, { 5U, 0x0003U }
+        { 2U, 0x0000U }, { 3U, 0x0001U }, { 4U, 0x0400U }, { 5U, 0x0401U }
     };
     ArmSmmu4KStreamResult stream_res{};
     if (ArmSmmu4KAttachStreams(&rt->walker.io, &rt->walker.stream_state, kA650GpuStreams, 4U,

@@ -43,7 +43,6 @@ extern "C" {
 extern const dagu_mmio_ops_t *dagu_board_get_mmio_ops(void);
 extern uint64_t dagu_board_now_us(void);
 extern void dagu_sched_notify_input(uint64_t now_us);
-extern int native_hid_publish_report(const uint8_t *report, size_t len) __attribute__((weak_import));
 typedef int (*dagu_hid_report_sink_t)(void *ctx, const uint8_t *report, size_t len);
 }
 
@@ -204,11 +203,8 @@ dagu_touch_default_sink(void *ctx, const uint8_t *report, size_t len)
         return rc;
     }
 #endif
-    g_touch_wl.dispatched++;
-    if (&native_hid_publish_report != nullptr) {
-        return native_hid_publish_report(report, len);
-    }
-    return 0;
+    /* No fake-success fallback: require a registered HID sink or IOHIDDevice instance. */
+    return -19;
 }
 
 static int

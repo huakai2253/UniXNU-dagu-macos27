@@ -120,7 +120,7 @@
 	 *
 	 * GPU (socs/sm8250/dts/sm8250.dtsi + scripts/dagu-gpu/):
 	 *   Adreno 650 (KGSL 0x03d00000, GMU 0x03d6a000, GPU_CC 0x03d90000, GPU_SMMU 0x03da0000)
-	 *   linked via libAdreno650.a + NativeAdrenoMetal.bundle (Metal).
+	 *   linked via pure TurnipMetalCore libAdreno650.a + TurnipMetal.bundle (<A6XX>).
 	 *
 	 * USB / video out (dagu-sm8250.dtsi overrides the common defaults):
 	 *   &usb0 { dwc3@a600000 { usb-phy = <&usb2_phy0>, <&usb_qmp_dp_phy>;
