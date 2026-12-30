@@ -582,9 +582,20 @@ def build_native_macos(args: argparse.Namespace) -> None:
 
     mb.Build.__init__ = macos_build_init
 
-    # Build Host compiler + A650 builtin_shaders.h + arm64e libturnip.a + arm64e libadreno.a
+    # Build Host compiler + A650 builtin_shaders.h + arm64e libturnip.a + arm64e libadreno.a.
+    # Suppress Homebrew pkg-config during host Meson setup so Meson doesn't auto-enable
+    # SPIRV-Tools (installed as a transitive dep of glslang) while builtin-shaders links only
+    # system -lz/-lm/-ldl/-lpthread.
     backend_out = work / "backend"
-    mb.build(mesa_tree, backend_out, sdk=sdk, jobs=jobs)
+    prev_pkg_config = os.environ.get("PKG_CONFIG")
+    os.environ["PKG_CONFIG"] = "/usr/bin/false"
+    try:
+        mb.build(mesa_tree, backend_out, sdk=sdk, jobs=jobs)
+    finally:
+        if prev_pkg_config is None:
+            os.environ.pop("PKG_CONFIG", None)
+        else:
+            os.environ["PKG_CONFIG"] = prev_pkg_config
     compiler_libturnip = backend_out / "compiler/libturnip.a"
     compiler_flags = (backend_out / "compiler/flags").read_text(encoding="utf-8").splitlines()
     driver_libadreno = backend_out / "driver/libadreno.a"
