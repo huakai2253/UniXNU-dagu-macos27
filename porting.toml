@@ -31,7 +31,7 @@ procedure = [
   "Validate all cross-file invariants, DTS compilation, Kconfig flags, SW-PAC rewriter tests, and porting record via bash scripts/verify-all.sh.",
 ]
 findings = [
-  "Upgraded primary target to macOS 27.3.1 (26C91) via native UniXNU device-local os-profiles/macos-27.3.1-26C91/ and pins/apple-26C91.lock.toml: verified decompressed kernelcache SHA-256 (0c825660...), _amfi_register_mac_policy VA (0xfffffe00098497a8), and APFS volume UUIDs (OS F0E48403-..., SystemOS 5D539B86-..., AppOS 8954AB8F-...). Added scripts/fetch-macos-ipsw-members.py for on-demand HTTP Range member download + AEA Profile 1 decryption.",
+  "Upgraded primary target to macOS 27.3.1 (26C91) via native UniXNU device-local os-profiles/macos-27.3.1-26C91/ and pins/apple-26C91.lock.toml: verified decompressed kernelcache SHA-256 (0c825660...), _amfi_register_mac_policy VA (0xfffffe00098497a8), and APFS volume UUIDs (OS F0E48403-..., SystemOS 5D539B86-..., AppOS 8954AB8F-...). Added scripts/fetch-macos-ipsw-members.py for on-demand HTTP Range member download + AEA Profile 1 decryption. NOTICE updated with yzddmr6/TurnipMetal (c84ebbe501) attribution.",
   "Ported 5 chip-independent XNU 12377 patches (11..15: 4K COMPRESSOR_FREE_RESERVED_LIMIT=512 parity, Inner Shareable normal memory/table walks, PERSONA_OP_PIDINFO_AUDIT_TOKEN, Darwin 26 FD_CLOFORK/F_DUPFD_CLOFORK/fchflagsat/fsctlat semantics, and DEBUG-only vm.footprint_suspend sysctl).",
   "Full 4-stage macOS 27.3 cloud build passed GREEN on macos-26 (run 52543403098: 784,831 SW-PAC instructions rewritten with 0 fallbacks, 256 MiB payload.img + 8 artifacts uploaded).",
   "Full 190-file audit hardened board.toml ([payload.release] adds dagu-hw-live=1, iPadOS 17 override removes Mac17,11 ADT keys and macOS 27 payload.release, [firmware].submodules lists all 5 Mu-Silicium submodules), removed unconsumed CONFIG_XNU_DAGU_* flags in dagu_macos_defconfig, removed stale sm8250 git pin from unixnu.lock, fixed package.yml absolute UNIXNU_DTB, and fixed legacy dagu-bootpt-fb.patch VBAR slot-11 overflow + L1-entry-2 L2 lookup.",
@@ -299,7 +299,9 @@ procedure = [
   "Pull real a650_gmu.bin, a650_sqe.fw, and a650_zap.* from the unlocked tablet via scripts/dagu-device-toolkit.py pull-firmware before live GPU bring-up.",
 ]
 findings = [
-  "All 16 Adreno650 units compiled, linked, and prelinked cleanly on macos-26 (run 52543403098); sm8250.dtsi adreno_gmu reg[3] fixed from overlapping GPU_CC to gmu_pdc_seq (0x0b490000+0x10000).",
+  "All 16 legacy Adreno650 units compiled, linked, and prelinked cleanly on macos-26 (run 52543403098); sm8250.dtsi adreno_gmu reg[3] fixed from overlapping GPU_CC to gmu_pdc_seq (0x0b490000+0x10000).",
+  "Milestone M2 integrated TurnipMetalCore (pinned yzddmr6/TurnipMetal @ c84ebbe501, 10 C++ units + ArmSmmu4KPaged dynamic 4 KiB tables + DaguIOSurfaceBridge runtime kmod symbol resolver with KASLR slide support) alongside an Adreno 650 4-ring preemptive CP bridge (DaguTurnipRings + DaguTurnipDevice, chip_id=0x06050002, 3 MiB GMEM, 39b/36b SMMU CB0, flags=GpuInfoCached without RTU, 8 GB RAM budget 3 GiB / 512 MiB WindowServer reserve), selectable via boot-arg dagu-gpu-driver=turnip (default legacy). Renamed legacy AGXDeviceUserClient to NativeAdrenoLegacyUserClient to avoid OSMetaClass collision.",
+  "TurnipMetal's official ASan/UBSan kernel contract suites (paged-boundaries, gpu-device, sparse-memory) pass 100% against both the reference fake model and dagu's real Adreno 650 4-ring PM4 Type 7 CP model (tests/a650/GpuMachine.h); ArmSmmu4KPaged.c, DaguTurnipRings.cpp, DaguTurnipDevice.cpp, and DaguIOSurfaceBridge.cpp pass AArch64 -mgeneral-regs-only static audit (0 static ctors, 0 FP/NEON).",
   "Deep audit hardened NativeAdrenoA650Pipeline.cpp (programs A650 UCHE_TRAP_BASE/CP_ROQ/RBBM/GBIF hw_init before SQE release, wires NativeAdrenoTimer, atomic a650_idle), NativeAdrenoRing.cpp (gates A7XX BV stall regs on generation!=6), NativeAdrenoPublish.cpp (fixes BoCpuUnmap TOCTOU, refused-open object leak, and accepts both WindowServer/backboardd), NativeAdrenoMemory.cpp (coalesces before pool.count>=512 cap), and NativeAdrenoVm/UserClient pointer nulling.",
   "DaguGpuProbe.cpp & DaguCmdDb.h & DaguScmSm8250.h hardened: unlocked spinlock before GMU/EPSS actuation, fixed A650 OOB clear bit 31 (was 22), fixed secondary bring-up UAF & null-map guard, replaced Device-nGnRnE memcmp() with volatile byte reads, and marked SMC x4/x5 as +r.",
   "codesign-adhoc.py fixed canonical DER BOOLEAN TRUE (0xFF), negative power-of-two DER INTEGER length, entitlement slot sealing enforcement, and CodeResources path-traversal rejection.",
@@ -366,7 +368,7 @@ procedure = [
   "Leave this area as not-applicable unless a different dagu SKU with a modem is explicitly targeted later.",
 ]
 findings = [
-  "enuma is the 5G cousin in the same tablet family and is not this board. Cellular work belongs on enuma, not on this Wi-Fi dagu port (README.md and board.toml remain Wi-Fi-only across the macOS 27.3.1 26C91 upgrade).",
+  "enuma is the 5G cousin in the same tablet family and is not this board. Cellular work belongs on enuma, not on this Wi-Fi dagu port (README.md and board.toml remain Wi-Fi-only across the macOS 27.3.1 26C91 + TurnipMetalCore M2 integration).",
 ]
 completion = [
   "The record continues to mark cellular as outside the scope of the Wi-Fi model.",
@@ -506,7 +508,7 @@ procedure = [
 findings = [
   "BootProgress.c masks DAIF.I around TTBR0_EL1 borrow and holds gBusy across queue/view-fail updates; build-dagu-boot-progress.py converted to LF and strips -MD/-MP.",
   "verify-all.sh broadens FP/NEON disassembly regex and checks .init_array; check-dagu.py verifies LF across all shell/build scripts, rglob('*.py'), and nested uefi-dagu OEM blobs; dagu-device-toolkit.py never fabricates DRAM on missing /proc/meminfo and removes invalid pulled blobs; setup-wsl2-e-drive.bat and install-wsl2-e-drive.ps1 fix empty-arg UAC crash, .wslconfig.bak preservation, and atomic rootfs download.",
-  "verify-all.sh and check-dagu.py now enforce 44 checks including 26C91 OS profile <-> pins/apple-26C91.lock.toml <-> board.toml parity and scripts/fetch-macos-ipsw-members.py --self-test.",
+  "verify-all.sh and check-dagu.py now enforce 45 checks including 26C91 OS profile parity, scripts/fetch-macos-ipsw-members.py --self-test, TurnipMetalCore ASan/UBSan contract tests (fake + Adreno 650 CP model), and AArch64 static audits across ArmSmmu4KPaged, DaguTurnipRings, DaguTurnipDevice, and DaguIOSurfaceBridge.",
 ]
 completion = [
   "Every claimed milestone has a reproducible verification command, clear host-vs-device boundary, and passing automated check.",

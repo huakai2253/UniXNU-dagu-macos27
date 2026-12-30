@@ -109,7 +109,8 @@ class DiagnosticsRunner:
             self.record(sub, "dagu.dtb FDT magic & parity", False, "missing bootimg/dagu.dtb or uefi-dagu DTB copy")
 
         lf_targets = sorted(
-            [*(ROOT / "scripts").glob("*.sh"), *(ROOT / "scripts").glob("build-*.py")]
+            [*(ROOT / "scripts").glob("*.sh"), *(ROOT / "scripts").glob("build-*.py"),
+             *(ROOT / "scripts/dagu-gpu/tests").glob("*.sh")]
         )
         crlf_files = [p.name for p in lf_targets if b"\r\n" in p.read_bytes()]
         self.record(sub, "shell & build scripts LF endings", not crlf_files, f"{len(lf_targets)} scripts checked, crlf={crlf_files}")
@@ -266,14 +267,39 @@ class DiagnosticsRunner:
             "NativeAdrenoRing.cpp", "NativeAdrenoSubmit.cpp", "NativeAdrenoTimer.cpp",
             "NativeAdrenoUserClient.cpp", "NativeAdrenoPublish.cpp", "NativeAdrenoCpInit.cpp",
             "NativeAdrenoIrq.cpp", "NativeAdrenoGmuContext.cpp", "NativeAdrenoGmuMemory.cpp",
-            "NativeAdrenoA650Pipeline.cpp",
+            "NativeAdrenoA650Pipeline.cpp", "DaguTurnipRings.cpp", "DaguTurnipDevice.cpp",
         ]
         missing_cpp = [f for f in expected_cpps if not (gpu_dir / f).is_file()]
         has_gmu = (ROOT / "scripts/dagu-gpu/A650Gmu.c").is_file() and (ROOT / "scripts/dagu-gpu/A650Gmu.h").is_file()
-        has_smmu = bool(list((ROOT / "scripts/dagu-gpu/ArmSmmu4K").glob("ArmSmmu4K*.c")))
+        has_smmu = (ROOT / "scripts/dagu-gpu/ArmSmmu4K/ArmSmmu4KPaged.c").is_file() and bool(list((ROOT / "scripts/dagu-gpu/ArmSmmu4K").glob("ArmSmmu4K*.c")))
         has_gpu_h = (ROOT / "scripts/dagu-drivers/DaguGpuAdreno650.h").is_file()
         self.record(sub, "Adreno 650 + GMU + ArmSmmu4K sources", not missing_cpp and has_gmu and has_smmu and has_gpu_h,
-                    f"cpps={len(expected_cpps)-len(missing_cpp)}/{len(expected_cpps)}, A650Gmu.c+h={has_gmu}, ArmSmmu4K={has_smmu}, DaguGpuAdreno650.h={has_gpu_h}")
+                    f"cpps={len(expected_cpps)-len(missing_cpp)}/{len(expected_cpps)}, A650Gmu.c+h={has_gmu}, ArmSmmu4KPaged={has_smmu}, DaguGpuAdreno650.h={has_gpu_h}")
+
+        turnip_dir = ROOT / "scripts/dagu-gpu/TurnipMetalCore"
+        expected_turnip = [
+            "gpu_abi.h", "GpuHardware.h", "GpuPlatform.h", "GpuDevice.h", "GpuMemory.h",
+            "GpuScheduler.h", "GpuSpace.h", "GpuSurfaceCache.h", "GpuTimeline.h", "GpuUserClient.h",
+            "DaguIOSurfaceBridge.h", "DaguIOSurfaceBridge.cpp", "GpuCache.cpp", "GpuDevice.cpp",
+            "GpuMemory.cpp", "GpuResidency.cpp", "GpuScheduler.cpp", "GpuSpace.cpp",
+            "GpuSurfaceCache.cpp", "GpuUserClient.cpp", "GpuWindows.cpp",
+        ]
+        missing_tm = [f for f in expected_turnip if not (turnip_dir / f).is_file()]
+        build_gpu_py = self.read_text("scripts/build-dagu-adreno650.py")
+        probe_cpp = self.read_text("scripts/dagu-drivers/DaguGpuProbe.cpp")
+        pub_cpp = self.read_text("scripts/dagu-gpu/Adreno650/NativeAdrenoPublish.cpp")
+        tm_wired = (
+            not missing_tm
+            and "DaguTurnipRings" in build_gpu_py
+            and "DaguTurnipDevice" in build_gpu_py
+            and "_DaguTurnipA650StartAndPublish" in build_gpu_py
+            and "dagu-gpu-driver" in probe_cpp
+            and "DaguTurnipA650StartAndPublish" in probe_cpp
+            and "NativeAdrenoLegacyUserClient" in pub_cpp
+            and (ROOT / "scripts/dagu-gpu/tests/a650/GpuMachine.h").is_file()
+        )
+        self.record(sub, "TurnipMetalCore dual-track A650 kernel bridge", tm_wired,
+                    f"core={len(expected_turnip)-len(missing_tm)}/{len(expected_turnip)}, dagu-gpu-driver=turnip|legacy, A650 GpuMachine test ready")
 
         board = self.load_toml("board.toml")
         defcfg = self.read_text("configs/dagu_macos_defconfig")

@@ -7,7 +7,7 @@
  * frees everything it created. Not yet done: per-process GPU page tables (the windows are enforced by the driver, not by the SMMU)
  * and a reset path. This is not the Metal or Turnip ABI; it carries NativeAdrenoABI.h unchanged.
  * BO CPU mappings are handed out as uncached physical-range mappings to match the GPU's non-cacheable PTEs.
- * The connection class is named AGXDeviceUserClient on purpose: the original sandbox profiles of the processes that use Metal
+ * The connection class is named NativeAdrenoLegacyUserClient on purpose: the original sandbox profiles of the processes that use Metal
  * allow IOServiceOpen for that user-client class name, and nothing else in this system can create one (the Apple AGX kext is
  * never loaded without an Apple GPU), so the name only decides whether the Adreno Metal plugin may open its own driver. */
 #include <IOKit/IOLib.h>
@@ -71,11 +71,11 @@ IOBufferMemoryDescriptor *gMailbox=nullptr;
 volatile uint32_t *gMailboxWords=nullptr;
 volatile bool gPollerStarted=false;
 }
-class AGXDeviceUserClient;
+class NativeAdrenoLegacyUserClient;
 /* The render server's connection serves the mailbox; it is retained while set (under g.lock), so the poller never runs on a freed object. */
-static AGXDeviceUserClient *gMailboxOwner=nullptr;
+static NativeAdrenoLegacyUserClient *gMailboxOwner=nullptr;
 void nativeAdrenoMailboxPoller(void *,wait_result_t);
-static IOReturn runCore(AGXDeviceUserClient *,uint32_t method,const void *input,size_t input_size,void *output,size_t output_size);
+static IOReturn runCore(NativeAdrenoLegacyUserClient *,uint32_t method,const void *input,size_t input_size,void *output,size_t output_size);
 
 /* The two sandbox gates IOServiceOpen applies after newUserClient (XNU IOUserClient.cpp is_io_service_open_extended): the MACF open check on
  * the client object and the sandbox's filter resolver. They are run here for the caller too, only to record which one refuses it. */
@@ -147,8 +147,8 @@ public:
 };
 OSDefineMetaClassAndStructors(NativeAdrenoGpuPublished,IOService)
 
-class AGXDeviceUserClient : public IOUserClient {
-    OSDeclareDefaultStructors(AGXDeviceUserClient)
+class NativeAdrenoLegacyUserClient : public IOUserClient {
+    OSDeclareDefaultStructors(NativeAdrenoLegacyUserClient)
     bool live_=false;
     bool handoffOnly_=false;
     bool kernel_=false;
@@ -173,7 +173,7 @@ class AGXDeviceUserClient : public IOUserClient {
 public:
     void setHandoffOnly() {handoffOnly_=true;}
     bool mount(bool kernel);
-    friend IOReturn runCore(AGXDeviceUserClient *,uint32_t,const void *,size_t,void *,size_t);
+    friend IOReturn runCore(NativeAdrenoLegacyUserClient *,uint32_t,const void *,size_t,void *,size_t);
     friend void nativeAdrenoMailboxPoller(void *,wait_result_t);
     IOReturn clientClose() APPLE_KEXT_OVERRIDE;
     void free() APPLE_KEXT_OVERRIDE;
@@ -181,7 +181,7 @@ public:
     IOReturn externalMethod(uint32_t selector,IOExternalMethodArguments *arguments,
         IOExternalMethodDispatch *dispatch,OSObject *target,void *reference) APPLE_KEXT_OVERRIDE;
 };
-OSDefineMetaClassAndStructors(AGXDeviceUserClient,IOUserClient)
+OSDefineMetaClassAndStructors(NativeAdrenoLegacyUserClient,IOUserClient)
 
 void nativeAdrenoMailboxPoller(void *,wait_result_t)
 {
@@ -199,7 +199,7 @@ void nativeAdrenoMailboxPoller(void *,wait_result_t)
             uint8_t input[0x700],output[0x700];
             memcpy(input,const_cast<uint32_t *>(gMailboxWords)+0x10,in_size);
             IOLockLock(g.lock);
-            AGXDeviceUserClient *owner=gMailboxOwner;
+            NativeAdrenoLegacyUserClient *owner=gMailboxOwner;
             if(owner)owner->retain();
             IOLockUnlock(g.lock);
             status=owner?runCore(owner,method,input,in_size,output,out_size):kIOReturnNotReady;
@@ -227,7 +227,7 @@ static bool isRenderServerName(const char *name, size_t cap) {
     return !strncmp(name, "WindowServer", cap) || !strncmp(name, "backboardd", cap);
 }
 
-bool AGXDeviceUserClient::mount(bool kernel)
+bool NativeAdrenoLegacyUserClient::mount(bool kernel)
 {
     proc_selfname(name_,sizeof name_);
     NativeAdrenoUserClient *core=new NativeAdrenoUserClient;
@@ -281,7 +281,7 @@ bool AGXDeviceUserClient::mount(bool kernel)
 }
 /* Removes the cached view(s) of token (0 = all) and tears down every user mapping of them, so the BO's pages are never freed while a user
  * PTE still points at them, whether or not the client unmapped. */
-void AGXDeviceUserClient::dropViews(uint32_t token)
+void NativeAdrenoLegacyUserClient::dropViews(uint32_t token)
 {
     for(;;) {
         IOMemoryDescriptor *view=nullptr;
@@ -295,12 +295,12 @@ void AGXDeviceUserClient::dropViews(uint32_t token)
         view->release();
     }
 }
-IOReturn AGXDeviceUserClient::clientClose()
+IOReturn NativeAdrenoLegacyUserClient::clientClose()
 {
     dropViews(0);
     IOLockLock(g.lock);
     IOReturn status=kIOReturnSuccess;
-    AGXDeviceUserClient *mailbox=nullptr;
+    NativeAdrenoLegacyUserClient *mailbox=nullptr;
     if(gMailboxOwner==this) {mailbox=gMailboxOwner;gMailboxOwner=nullptr;}
     if(live_) {
         const uint64_t peak=core_->windowPeak();
@@ -321,7 +321,7 @@ IOReturn AGXDeviceUserClient::clientClose()
     if(!status)terminate();
     return status;
 }
-void AGXDeviceUserClient::free()
+void NativeAdrenoLegacyUserClient::free()
 {
     dropViews(0);
     if(views_) {IODelete(views_,View,MaxViews);views_=nullptr;}
@@ -329,7 +329,7 @@ void AGXDeviceUserClient::free()
     if(core_ && !live_) {delete core_;core_=nullptr;}
     IOUserClient::free();
 }
-IOReturn AGXDeviceUserClient::clientMemoryForType(UInt32 type,IOOptionBits *options,IOMemoryDescriptor **memory)
+IOReturn NativeAdrenoLegacyUserClient::clientMemoryForType(UInt32 type,IOOptionBits *options,IOMemoryDescriptor **memory)
 {
     if(memory)*memory=nullptr;
     if(!memory || !options)return kIOReturnBadArgument;
@@ -410,7 +410,7 @@ IOReturn AGXDeviceUserClient::clientMemoryForType(UInt32 type,IOOptionBits *opti
 /* Fence waits as the callers see them (int-147; method 6's own statistics count every poll): [0] waits, [1] us waited in total, [2] pauses
  * taken outside the connection lock, [3] the longest wait in us. */
 extern "C" {volatile uint64_t native_adreno_wait_outer[4];}
-static IOReturn runCore(AGXDeviceUserClient *connection,uint32_t method,const void *input,size_t input_size,void *output,size_t output_size)
+static IOReturn runCore(NativeAdrenoLegacyUserClient *connection,uint32_t method,const void *input,size_t input_size,void *output,size_t output_size)
 {
     if(method==NativeAdrenoMethodSetMetadata && input && input_size==sizeof(NativeAdrenoAbiMetadata)) {
         const NativeAdrenoAbiMetadata *meta=static_cast<const NativeAdrenoAbiMetadata *>(input);
@@ -463,7 +463,7 @@ static IOReturn runCore(AGXDeviceUserClient *connection,uint32_t method,const vo
     native_adreno_metal_diag.last_status=uint32_t(status);
     return status;
 }
-IOReturn AGXDeviceUserClient::run(uint32_t method,const void *input,size_t input_size,void *output,size_t output_size)
+IOReturn NativeAdrenoLegacyUserClient::run(uint32_t method,const void *input,size_t input_size,void *output,size_t output_size)
 {
     if(method>=NativeAdrenoHandoffBase && method<=NativeAdrenoHandoffLast)
         return native_gop_handoff_call(method-NativeAdrenoHandoffBase,current_task(),input,input_size,output,output_size);
@@ -529,14 +529,14 @@ IOReturn AGXDeviceUserClient::run(uint32_t method,const void *input,size_t input
     }
     return runCore(this,method,input,input_size,output,output_size);
 }
-IOReturn AGXDeviceUserClient::action(OSObject *target,void *,IOExternalMethodArguments *arguments)
+IOReturn NativeAdrenoLegacyUserClient::action(OSObject *target,void *,IOExternalMethodArguments *arguments)
 {
-    AGXDeviceUserClient *connection=OSDynamicCast(AGXDeviceUserClient,target);
+    NativeAdrenoLegacyUserClient *connection=OSDynamicCast(NativeAdrenoLegacyUserClient,target);
     if(!connection || !arguments)return kIOReturnBadArgument;
     return connection->run(arguments->selector,arguments->structureInput,arguments->structureInputSize,
         arguments->structureOutput,arguments->structureOutputSize);
 }
-IOReturn AGXDeviceUserClient::externalMethod(uint32_t selector,IOExternalMethodArguments *arguments,
+IOReturn NativeAdrenoLegacyUserClient::externalMethod(uint32_t selector,IOExternalMethodArguments *arguments,
     IOExternalMethodDispatch *,OSObject *target,void *reference)
 {
     /* One entry per ABI method; sizes are the exact wire records. */
@@ -645,7 +645,7 @@ extern "C" IOReturn native_adreno_new_user_client(IOService *provider,task_t own
         return kIOReturnUnsupported;
     }
     shiftName(native_adreno_metal_diag.opener);
-    AGXDeviceUserClient *connection=new AGXDeviceUserClient;
+    NativeAdrenoLegacyUserClient *connection=new NativeAdrenoLegacyUserClient;
     if(!connection)return kIOReturnNoMemory;
     if(!connection->initWithTask(owningTask,securityID,type,properties)) {
         connection->release();

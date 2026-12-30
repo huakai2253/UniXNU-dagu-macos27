@@ -24,19 +24,24 @@ cxx_recipe = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iok
 out = ROOT / 'build/adreno650'
 out.mkdir(parents=True, exist_ok=True)
 driver = next((p for p in (DEVICE / 'scripts/dagu-gpu/Adreno650', ROOT / 'scripts/dagu-gpu/Adreno650', DEVICE / 'drivers/Adreno650', ROOT / 'drivers/Adreno650') if (p / 'NativeAdrenoGpuContext.cpp').is_file()), DEVICE / 'scripts/dagu-gpu/Adreno650')
+turnip_dir = next((p for p in (DEVICE / 'scripts/dagu-gpu/TurnipMetalCore', ROOT / 'scripts/dagu-gpu/TurnipMetalCore') if (p / 'GpuDevice.cpp').is_file()), DEVICE / 'scripts/dagu-gpu/TurnipMetalCore')
 smmu_dir = next((p for p in (DEVICE / 'scripts/dagu-gpu/ArmSmmu4K', ROOT / 'scripts/dagu-gpu/ArmSmmu4K', ROOT / 'kits/ArmSmmu4K', DEVICE / 'kits/ArmSmmu4K') if list(p.glob('ArmSmmu4K*.c'))), DEVICE / 'scripts/dagu-gpu/ArmSmmu4K')
 gmu_c = next((p for p in (DEVICE / 'scripts/dagu-gpu/A650Gmu.c', ROOT / 'scripts/dagu-gpu/A650Gmu.c') if p.is_file()), DEVICE / 'scripts/dagu-gpu/A650Gmu.c')
 sources = sorted(smmu_dir.glob('ArmSmmu4K*.c')) + [ROOT / 'kits/AdrenoPM4/AdrenoPM4.c']
 # The HFI kit and the A650 cold start that uses it.
 sources += [ROOT / 'kits/AdrenoFirmware' / (name + '.c') for name in ('AdrenoFirmware', 'AdrenoHfi', 'AdrenoHfiStartup', 'AdrenoHfiVotes')]
 sources += [gmu_c]
-# The GPU half of NativeAdreno and the GMU's SMMU context. Left out: sheng's GMU platform nodes and service
-# (NativeAdrenoService.cpp, NativeAdrenoGmuService/Platform/Config) and the accelerator.
+# Legacy NativeAdreno A650 stack + GMU SMMU context + TurnipMetalCore dual-track Adreno 650 bridge.
 sources += [driver / (name + '.cpp') for name in (
     'NativeAdrenoGpuContext', 'NativeAdrenoSmmuContext', 'NativeAdrenoSmmuMemory',
     'NativeAdrenoMemory', 'NativeAdrenoCpu', 'NativeAdrenoVm', 'NativeAdrenoRing', 'NativeAdrenoSubmit', 'NativeAdrenoTimer',
     'NativeAdrenoUserClient', 'NativeAdrenoPublish', 'NativeAdrenoCpInit', 'NativeAdrenoIrq',
-    'NativeAdrenoGmuContext', 'NativeAdrenoGmuMemory', 'NativeAdrenoA650Pipeline')]
+    'NativeAdrenoGmuContext', 'NativeAdrenoGmuMemory', 'NativeAdrenoA650Pipeline',
+    'DaguTurnipRings', 'DaguTurnipDevice')]
+if turnip_dir.is_dir():
+    sources += [turnip_dir / (name + '.cpp') for name in (
+        'DaguIOSurfaceBridge', 'GpuCache', 'GpuDevice', 'GpuMemory', 'GpuResidency',
+        'GpuScheduler', 'GpuSpace', 'GpuSurfaceCache', 'GpuUserClient', 'GpuWindows')]
 objects = []
 is_macos = (
     os.environ.get('UNIXNU_XNU_TARGET') == 'macosx'
@@ -71,7 +76,7 @@ for source in sources:
         i += 1
     command += ['-I', str(ROOT / 'kits/AdrenoPM4'), '-I', str(smmu_dir), '-I', str(ROOT / 'kits/AdrenoFirmware'),
                 '-I', str(gmu_c.parent), '-I', str(ROOT / '.cache/xnu-work/osfmk'),
-                '-I', str(driver), '-Wall', '-Wextra', '-Werror',
+                '-I', str(driver), '-I', str(turnip_dir), '-Wall', '-Wextra', '-Werror',
                 '-Wno-unused-parameter', '-Wno-incompatible-sysroot', '-Wno-c99-designator',
                 '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion',
                 '-Wno-unnecessary-virtual-specifier',
@@ -107,14 +112,16 @@ if nm_out is None:
 nm = nm_out.splitlines()
 defined = {f.split()[0] for f in nm if len(f.split()) > 1 and f.split()[1] in 'TSDBC'}
 undefined = {f.split()[0] for f in nm if len(f.split()) > 1 and f.split()[1] == 'U'}
-missing = sorted(s for s in undefined - defined if re.search(r'NativeAdreno|native_adreno|ArmSmmu4K|AdrenoPM4|AdrenoHfi|AdrenoFirmware|A650Gmu|Sheng', s))
+missing = sorted(s for s in undefined - defined if re.search(r'NativeAdreno|native_adreno|ArmSmmu4K|AdrenoPM4|AdrenoHfi|AdrenoFirmware|A650Gmu|Sheng|DaguTurnip|DaguIOSurface|GpuStart|GpuNewUserClient|GpuWindows|GpuSurfaceCache', s))
 if missing:
-    sys.exit('NativeAdreno symbols used but not built here: ' + ', '.join(missing))
+    sys.exit('NativeAdreno/TurnipMetal symbols used but not built here: ' + ', '.join(missing))
 required = ('_NativeAdrenoGpuContextBringup', '_NativeAdrenoGpuContextBuffers', '_NativeAdrenoGpuContextVm', '_native_adreno_publish',
             '_NativeAdrenoA650StartAndPublish',
-            '_ArmSmmu4KAttachStreams', '_AdrenoPM4Type7', '_NativeAdrenoGmuContextBringupRoutes', '_NativeAdrenoGmuContextPayloads',
+            '_DaguTurnipA650StartAndPublish', '_DaguTurnipA650HandleIrq', '_DaguTurnipA650Tick',
+            '_ArmSmmu4KAttachStreams', '_ArmSmmu4KPagedInit', '_AdrenoPM4Type7',
+            '_NativeAdrenoGmuContextBringupRoutes', '_NativeAdrenoGmuContextPayloads',
             '_A650GmuColdStart', '_A650GmuBuildStartup')
 absent = [s for s in required if s not in defined]
 if absent:
     sys.exit('Required definitions absent: ' + ', '.join(absent))
-print('PASS: %d NativeAdreno a650 objects archived' % len(objects))
+print('PASS: %d Adreno 650 + TurnipMetalCore objects archived' % len(objects))

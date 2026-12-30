@@ -110,10 +110,12 @@ FP="$(llvm-objdump -d "${OBJS[@]}" | grep -E "$FP_RE" || true)"
 [[ -z "$FP" ]] || { echo "FAIL: FP/NEON instructions found: $FP" >&2; exit 1; }
 echo "  FP/NEON instructions (-mgeneral-regs-only): [NONE]"
 
-echo "=== [8/9] NativeAdrenoA650Pipeline.cpp AArch64 .o compile & static audit ==="
+echo "=== [8/9] Adreno 650 + TurnipMetalCore ASan/UBSan & AArch64 .o static audit ==="
+bash "$ROOT/scripts/dagu-gpu/tests/run-turnip-kernel-tests.sh" all
 PSTUB="$TMPWORK/pipe_stubs"
-mkdir -p "$PSTUB/IOKit" "$PSTUB/kern"
+mkdir -p "$PSTUB/IOKit" "$PSTUB/kern" "$PSTUB/libkern" "$PSTUB/machine" "$PSTUB/mach" "$PSTUB/mach-o" "$PSTUB/sys"
 cp "$STUBS/IOKit/"*.h "$PSTUB/IOKit/"
+cp "$STUBS/libkern/"*.h "$PSTUB/libkern/"
 cat > "$PSTUB/IOKit/IOMemoryDescriptor.h" << 'EOF'
 #pragma once
 #include <stdint.h>
@@ -139,6 +141,67 @@ cat >> "$PSTUB/IOKit/IOLib.h" << 'EOF'
 #define IONewData(type, count) new type[count]
 #define IODeleteData(ptr, type, count) delete[] (ptr)
 EOF
+cat > "$PSTUB/IOKit/IOLocks.h" << 'EOF'
+#pragma once
+#include <stdint.h>
+struct IOLock;
+struct IOSimpleLock;
+typedef uint32_t IOInterruptState;
+extern "C" {
+IOLock *IOLockAlloc(void);
+void IOLockLock(IOLock *);
+void IOLockUnlock(IOLock *);
+IOSimpleLock *IOSimpleLockAlloc(void);
+IOInterruptState IOSimpleLockLockDisableInterrupt(IOSimpleLock *);
+void IOSimpleLockUnlockEnableInterrupt(IOSimpleLock *, IOInterruptState);
+}
+EOF
+cat > "$PSTUB/IOKit/IOPlatformExpert.h" << 'EOF'
+#pragma once
+#include <IOKit/IOService.h>
+EOF
+cat > "$PSTUB/libkern/libkern.h" << 'EOF'
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+EOF
+cat > "$PSTUB/IOKit/IOService.h" << 'EOF'
+#pragma once
+#include <IOKit/IOTypes.h>
+typedef void *task_t;
+class OSDictionary;
+class IOUserClient;
+class OSObject {
+public:
+    virtual ~OSObject();
+    virtual void release();
+};
+class IOService : public OSObject {
+public:
+    static IOService *getPlatform();
+    virtual bool init();
+    virtual bool attach(IOService *);
+    virtual void detach(IOService *);
+    virtual void setName(const char *);
+    virtual void setProperty(const char *, const char *);
+    virtual void setProperty(const char *, unsigned long long, unsigned int);
+    virtual void registerService();
+    virtual IOReturn newUserClient(task_t, void *, UInt32, OSDictionary *, IOUserClient **);
+};
+EOF
+cat > "$PSTUB/IOKit/IOUserClient.h" << 'EOF'
+#pragma once
+#include <IOKit/IOService.h>
+#ifndef OSDeclareFinalStructors
+#define OSDeclareFinalStructors(cls)
+#define OSDefineMetaClassAndFinalStructors(cls, sup)
+#endif
+#ifndef APPLE_KEXT_OVERRIDE
+#define APPLE_KEXT_OVERRIDE override
+#endif
+class IOUserClient : public IOService {
+};
+EOF
 cat > "$PSTUB/IOKit/IOTypes.h" << 'EOF'
 #pragma once
 #include <stdint.h>
@@ -149,24 +212,137 @@ typedef uint64_t IOByteCount;
 enum {
     kIOReturnSuccess = 0, kIOReturnError = -1, kIOReturnNoMemory = -2,
     kIOReturnBadArgument = -3, kIOReturnNotReady = -4, kIOReturnNoSpace = -5,
-    kIOReturnIOError = -6, kIOReturnTimeout = -7, kIOReturnBusy = -8, kIOReturnUnsupported = -9
+    kIOReturnIOError = -6, kIOReturnTimeout = -7, kIOReturnBusy = -8,
+    kIOReturnUnsupported = -9, kIOReturnNoResources = -10, kIOReturnAborted = -11
 };
 EOF
 cat > "$PSTUB/kern/clock.h" << 'EOF'
 #pragma once
 #include <stdint.h>
-extern "C" void clock_get_uptime(uint64_t *);
-extern "C" void absolutetime_to_nanoseconds(uint64_t, uint64_t *);
+extern "C" {
+void clock_get_uptime(uint64_t *);
+void absolutetime_to_nanoseconds(uint64_t, uint64_t *);
+void nanoseconds_to_absolutetime(uint64_t, uint64_t *);
+uint64_t mach_absolute_time(void);
+}
 EOF
+cat > "$PSTUB/kern/sched_prim.h" << 'EOF'
+#pragma once
+#include <stdint.h>
+typedef void *event_t;
+typedef int wait_interrupt_t;
+typedef void (*thread_continue_t)(void *, int);
+enum {
+    THREAD_WAITING = -1, THREAD_AWAKENED = 0, THREAD_TIMED_OUT = 1,
+    THREAD_INTERRUPTED = 2, THREAD_RESTART = 3,
+    THREAD_ABORTSAFE = 1, THREAD_INTERRUPTIBLE = 2,
+    TIMEOUT_URGENCY_SYS_CRITICAL = 1
+};
+#define THREAD_CONTINUE_NULL ((thread_continue_t)0)
+extern "C" {
+int assert_wait_deadline(event_t, wait_interrupt_t, uint64_t);
+int assert_wait_deadline_with_leeway(event_t, wait_interrupt_t, uint32_t, uint64_t, uint64_t);
+int thread_block(thread_continue_t);
+void clear_wait(void *, int);
+void thread_wakeup(event_t);
+}
+EOF
+cat > "$PSTUB/kern/thread.h" << 'EOF'
+#pragma once
+extern "C" void *current_thread(void);
+EOF
+cat > "$PSTUB/kern/thread_call.h" << 'EOF'
+#pragma once
+#include <stdint.h>
+struct thread_call;
+typedef void (*thread_call_func_t)(void *, void *);
+enum { THREAD_CALL_PRIORITY_KERNEL_HIGH = 1, THREAD_CALL_OPTIONS_ONCE = 1 };
+extern "C" {
+struct thread_call *thread_call_allocate_with_options(thread_call_func_t, void *, uint32_t, uint32_t);
+bool thread_call_enter(struct thread_call *);
+bool thread_call_enter_delayed(struct thread_call *, uint64_t);
+bool thread_call_cancel(struct thread_call *);
+}
+EOF
+cat > "$PSTUB/machine/machine_routines.h" << 'EOF'
+#pragma once
+EOF
+cat > "$PSTUB/mach/kmod.h" << 'EOF'
+#pragma once
+#include <stdint.h>
+typedef struct kmod_info {
+    struct kmod_info *next;
+    int32_t info_version;
+    uint32_t id;
+    char name[64];
+    char version[64];
+    int32_t reference_count;
+    void *reference_list;
+    uint64_t address;
+    uint64_t size;
+    uint64_t hdr_size;
+} kmod_info_t;
+EOF
+cat > "$PSTUB/mach-o/loader.h" << 'EOF'
+#pragma once
+#include <stdint.h>
+#define MH_MAGIC_64 0xfeedfacfU
+#define LC_SYMTAB 0x2U
+#define LC_SEGMENT_64 0x19U
+#define SEG_TEXT "__TEXT"
+#define SEG_LINKEDIT "__LINKEDIT"
+struct mach_header_64 { uint32_t magic, cputype, cpusubtype, filetype, ncmds, sizeofcmds, flags, reserved; };
+struct load_command { uint32_t cmd, cmdsize; };
+struct symtab_command { uint32_t cmd, cmdsize, symoff, nsyms, stroff, strsize; };
+struct segment_command_64 {
+    uint32_t cmd, cmdsize;
+    char segname[16];
+    uint64_t vmaddr, vmsize, fileoff, filesize;
+    uint32_t maxprot, initprot, nsects, flags;
+};
+EOF
+cat > "$PSTUB/sys/kernel_types.h" << 'EOF'
+#pragma once
+typedef void *task_t;
+EOF
+cat > "$PSTUB/mach-o/nlist.h" << 'EOF'
+#pragma once
+#include <stdint.h>
+struct nlist_64 {
+    union { uint32_t n_strx; } n_un;
+    uint8_t n_type, n_sect;
+    uint16_t n_desc;
+    uint64_t n_value;
+};
+EOF
+clang --target=aarch64-linux-gnu -std=c11 -O2 -Wall -Wextra -Werror -mgeneral-regs-only \
+  -I "$ROOT/scripts/dagu-gpu/ArmSmmu4K" \
+  -c "$ROOT/scripts/dagu-gpu/ArmSmmu4K/ArmSmmu4KPaged.c" -o "$TMPWORK/ArmSmmu4KPaged.o"
 clang++ --target=aarch64-linux-gnu -std=c++17 -O2 -Wall -Wextra -Werror -mgeneral-regs-only \
   -I "$PSTUB" -I "$ROOT/scripts/dagu-gpu/Adreno650" -I "$ROOT/scripts/dagu-gpu/ArmSmmu4K" \
   -c "$ROOT/scripts/dagu-gpu/Adreno650/NativeAdrenoA650Pipeline.cpp" -o "$TMPWORK/NativeAdrenoA650Pipeline.o"
-PCTORS="$(llvm-nm -C "$TMPWORK/NativeAdrenoA650Pipeline.o" | grep -E '__cxx_global_var_init|__cxa_atexit|_GLOBAL__sub_I' || true)"
-PINIT="$(llvm-readelf -S "$TMPWORK/NativeAdrenoA650Pipeline.o" 2>/dev/null | grep -E '\.init_array|\.ctors' || true)"
-PFP="$(llvm-objdump -d "$TMPWORK/NativeAdrenoA650Pipeline.o" | grep -E "$FP_RE" || true)"
-PNEW="$(llvm-nm -gP "$TMPWORK/NativeAdrenoA650Pipeline.o" | awk '$2 == "U" && $1 ~ /^_?(_Znwm|_Znam|_ZdlPv|_ZdaPv)$/' || true)"
-[[ -z "$PCTORS" && -z "$PINIT" && -z "$PFP" && -z "$PNEW" ]] || { echo "FAIL: NativeAdrenoA650Pipeline static audit failed (ctors=$PCTORS init=$PINIT fp=$PFP new=$PNEW)" >&2; exit 1; }
-echo "  NativeAdrenoA650Pipeline.o: OK (0 static ctors, 0 FP/NEON, 0 global operator new/delete)"
+clang++ --target=aarch64-linux-gnu -std=c++17 -O2 -Wall -Wextra -Werror -mgeneral-regs-only \
+  -I "$PSTUB" -I "$ROOT/scripts/dagu-gpu/Adreno650" -I "$ROOT/scripts/dagu-gpu/ArmSmmu4K" -I "$ROOT/scripts/dagu-gpu/TurnipMetalCore" \
+  -c "$ROOT/scripts/dagu-gpu/Adreno650/DaguTurnipRings.cpp" -o "$TMPWORK/DaguTurnipRings.o"
+clang++ --target=aarch64-linux-gnu -std=c++17 -O2 -Wall -Wextra -Werror -mgeneral-regs-only \
+  -I "$PSTUB" -I "$ROOT/scripts/dagu-gpu/Adreno650" -I "$ROOT/scripts/dagu-gpu/ArmSmmu4K" -I "$ROOT/scripts/dagu-gpu/TurnipMetalCore" \
+  -c "$ROOT/scripts/dagu-gpu/Adreno650/DaguTurnipDevice.cpp" -o "$TMPWORK/DaguTurnipDevice.o"
+clang++ --target=aarch64-linux-gnu -std=c++17 -O2 -Wall -Wextra -Werror -mgeneral-regs-only \
+  -I "$PSTUB" -I "$ROOT/scripts/dagu-gpu/TurnipMetalCore" \
+  -c "$ROOT/scripts/dagu-gpu/TurnipMetalCore/DaguIOSurfaceBridge.cpp" -o "$TMPWORK/DaguIOSurfaceBridge.o"
+GPU_AUDIT_OBJS=(
+  "$TMPWORK/ArmSmmu4KPaged.o"
+  "$TMPWORK/NativeAdrenoA650Pipeline.o"
+  "$TMPWORK/DaguTurnipRings.o"
+  "$TMPWORK/DaguTurnipDevice.o"
+  "$TMPWORK/DaguIOSurfaceBridge.o"
+)
+PCTORS="$(llvm-nm -C "${GPU_AUDIT_OBJS[@]}" | grep -E '__cxx_global_var_init|__cxa_atexit|_GLOBAL__sub_I' || true)"
+PINIT="$(llvm-readelf -S "${GPU_AUDIT_OBJS[@]}" 2>/dev/null | grep -E '\.init_array|\.ctors' || true)"
+PFP="$(llvm-objdump -d "${GPU_AUDIT_OBJS[@]}" | grep -E "$FP_RE" || true)"
+PNEW="$(llvm-nm -gP "$TMPWORK/NativeAdrenoA650Pipeline.o" "$TMPWORK/DaguTurnipRings.o" "$TMPWORK/DaguIOSurfaceBridge.o" | awk '$2 == "U" && $1 ~ /^_?(_Znwm|_Znam|_ZdlPv|_ZdaPv)$/' || true)"
+[[ -z "$PCTORS" && -z "$PINIT" && -z "$PFP" && -z "$PNEW" ]] || { echo "FAIL: Adreno650/TurnipMetal static audit failed (ctors=$PCTORS init=$PINIT fp=$PFP new=$PNEW)" >&2; exit 1; }
+echo "  Adreno650 + TurnipMetalCore AArch64 .o audit: ${#GPU_AUDIT_OBJS[@]}/${#GPU_AUDIT_OBJS[@]} OK (0 static ctors, 0 FP/NEON, 0 global operator new/delete)"
 
 echo "=== [9/9] Full check-dagu.py --verbose & porting-record.py ==="
 python3 "$ROOT/scripts/check-dagu.py" --verbose --json "$ROOT/out/dagu-diagnostics.json"

@@ -103,6 +103,25 @@ extern dagu_ioreturn_t NativeAdrenoA650StartAndPublish(
     volatile uint8_t *kgsl_virt, size_t kgsl_bytes,
     const uint8_t *sqe_fw, size_t sqe_bytes,
     uint32_t *cp_fence_out, uint32_t *irq_mask_out) __attribute__((weak_import));
+
+/* TurnipMetalCore Adreno 650 dual-track bridge (selected via dagu-gpu-driver=turnip) */
+struct DaguTurnipPowerHooks {
+    void *cookie;
+    dagu_ioreturn_t (*acquire)(void *cookie);
+    void            (*release)(void *cookie);
+    bool            (*awake)(void *cookie);
+    void            (*placed)(void *cookie);
+    bool            (*polled)(void *cookie);
+    void            (*ring_failed)(void *cookie);
+    void            (*log)(const char *line);
+};
+extern dagu_ioreturn_t DaguTurnipA650StartAndPublish(
+    volatile uint8_t *kgsl_virt, size_t kgsl_bytes,
+    volatile uint8_t *smmu_virt, size_t smmu_bytes,
+    const uint8_t *sqe_fw, size_t sqe_bytes,
+    const struct DaguTurnipPowerHooks *power_hooks) __attribute__((weak_import));
+extern void DaguTurnipA650HandleIrq(void) __attribute__((weak_import));
+extern void DaguTurnipA650Tick(void) __attribute__((weak_import));
 /* Exact 8-argument ABI matching scripts/dagu-gpu/Adreno650/NativeAdrenoPublish.cpp */
 extern dagu_ioreturn_t native_adreno_publish(
     void *vm, void *submit, void *ring, const void *clock,
@@ -167,6 +186,7 @@ static int                       g_dagu_cmddb_loaded = 0;
 static int                       g_dagu_gpu_hw_live = 0;
 static int                       g_dagu_cpu_hw_live = 0;
 static int                       g_dagu_gmu_hfi_online = 0;
+static int                       g_dagu_turnip_active = 0;
 static int32_t                   g_dagu_last_temp_mc = 45000;
 static uint32_t                  g_dagu_hw_gpu_votes = 0U;
 static uint32_t                  g_dagu_hw_cpu_writes = 0U;
@@ -442,7 +462,24 @@ dagu_gpu_dvfs_update(uint64_t now_us, uint32_t busy_us, uint32_t window_us,
     } else if (actuate_level != 0U) {
         dagu_gpu_actuate_perf_level(actuate_level);
     }
+    if (g_dagu_turnip_active && &DaguTurnipA650Tick != nullptr) {
+        DaguTurnipA650Tick();
+    }
     return mhz;
+}
+
+void
+dagu_gpu_turnip_handle_irq(void)
+{
+    if (g_dagu_turnip_active && &DaguTurnipA650HandleIrq != nullptr) {
+        DaguTurnipA650HandleIrq();
+    }
+}
+
+int
+dagu_gpu_is_turnip_active(void)
+{
+    return g_dagu_turnip_active;
 }
 
 void
@@ -632,11 +669,78 @@ dagu_gpu_cb_power_gx(void *vctx, uint8_t perf_index)
     return 0;
 }
 
+static bool
+dagu_gpu_use_turnip_driver(void)
+{
+    char drv[24] = {};
+    if (PE_parse_boot_argn("dagu-gpu-driver", drv, static_cast<int>(sizeof(drv)))) {
+        return strcmp(drv, "turnip") == 0;
+    }
+    return false;
+}
+
+static dagu_ioreturn_t
+dagu_turnip_power_acquire(void *)
+{
+    if (g_dagu_gpu_dvfs.gx_collapsed) {
+        dagu_gpu_actuate_perf_level(g_dagu_gpu_dvfs.perf_index ? g_dagu_gpu_dvfs.perf_index : 4U);
+        g_dagu_gpu_dvfs.gx_collapsed = 0U;
+    }
+    return 0;
+}
+
+static void
+dagu_turnip_power_release(void *)
+{
+    /* Idle collapse is governed by dagu_gpu_dvfs_update() hysteresis. */
+}
+
+static bool
+dagu_turnip_power_awake(void *)
+{
+    return g_dagu_gpu_dvfs.gx_collapsed == 0U;
+}
+
+static void
+dagu_turnip_power_placed(void *)
+{
+    /* Signal work activity to keep GX awake across frame bursts. */
+    if (g_dagu_gpu_dvfs.gx_collapsed) {
+        dagu_gpu_actuate_perf_level(g_dagu_gpu_dvfs.perf_index ? g_dagu_gpu_dvfs.perf_index : 4U);
+        g_dagu_gpu_dvfs.gx_collapsed = 0U;
+    }
+}
+
+static bool
+dagu_turnip_power_polled(void *)
+{
+    /* Poll until GICv3 SPI 300 IRQ routing is confirmed on real silicon. */
+    return true;
+}
+
+static void
+dagu_turnip_power_ring_failed(void *)
+{
+    IOLog("DaguGpuProbe: TurnipMetal A650 ring faulted\n");
+}
+
+static void
+dagu_turnip_power_log(const char *line)
+{
+    if (line) IOLog("DaguTurnip: %s\n", line);
+}
+
 static int
 dagu_gpu_cb_gpu_smmu(void *vctx, const uint32_t *sids, size_t count)
 {
     auto *c = static_cast<DaguGpuProbeCtx *>(vctx);
     if (!sids || count != DAGU_GPU_STREAM_COUNT) return -1;
+    /* In TurnipMetal mode (dagu-gpu-driver=turnip), leave GPU SMMU CB0 disabled so
+     * DaguTurnipA650StartAndPublish() programs CB0 with its 39-bit ArmSmmu4KPaged root table. */
+    if (dagu_gpu_use_turnip_driver() && &DaguTurnipA650StartAndPublish != nullptr) {
+        c->gpu_smmu_ok = 1U;
+        return 0;
+    }
     /* Reserve contiguous Write-Combine BO pool before SMMU/VM bring-up (eliminates 90-130ms stalls).
      * Honor sheng-gpu-pool / dagu-gpu-pool boot-arg (e.g. 192 MiB on 8 GB RAM SKU) or default 256 MiB. */
     if (&native_adreno_pool_mib != nullptr && native_adreno_pool_mib == 0U) {
@@ -703,7 +807,31 @@ dagu_gpu_cb_publish(void *vctx, uint32_t chip_id)
 {
     auto *c = static_cast<DaguGpuProbeCtx *>(vctx);
     if (chip_id != DAGU_GPU_CHIP_ID) return -1;
-    /* Complete A650 Ring(gen=6) + CpInit(gen=6) + Submit + Irq(gen=6) + native_adreno_publish closure */
+    /* Dual-track TurnipMetalCore path: dagu-gpu-driver=turnip (4-ring preemptive A650 + 39-bit paged SMMU) */
+    if (dagu_gpu_use_turnip_driver() && &DaguTurnipA650StartAndPublish != nullptr &&
+        c->kgsl_virt != nullptr && c->smmu_virt != nullptr && g_dagu_gpu_fw_registered) {
+        const DaguTurnipPowerHooks hooks = {
+            c,
+            dagu_turnip_power_acquire,
+            dagu_turnip_power_release,
+            dagu_turnip_power_awake,
+            dagu_turnip_power_placed,
+            dagu_turnip_power_polled,
+            dagu_turnip_power_ring_failed,
+            dagu_turnip_power_log,
+        };
+        dagu_ioreturn_t tr = DaguTurnipA650StartAndPublish(
+            c->kgsl_virt, static_cast<size_t>(DAGU_GPU_KGSL_SIZE),
+            c->smmu_virt, static_cast<size_t>(DAGU_GPU_SMMU_SIZE),
+            g_dagu_gpu_fw.sqe_fw, g_dagu_gpu_fw.sqe_bytes,
+            &hooks
+        );
+        if (tr != 0) return static_cast<int>(tr);
+        g_dagu_turnip_active = 1;
+        c->metal_published = 1U;
+        return 0;
+    }
+    /* Complete legacy A650 Ring(gen=6) + CpInit(gen=6) + Submit + Irq(gen=6) + native_adreno_publish closure */
     if (&NativeAdrenoA650StartAndPublish != nullptr && c->kgsl_virt != nullptr && g_dagu_gpu_fw_registered) {
         uint32_t cp_fence = 0U, irq_mask = 0U;
         dagu_ioreturn_t pr = NativeAdrenoA650StartAndPublish(
@@ -712,6 +840,7 @@ dagu_gpu_cb_publish(void *vctx, uint32_t chip_id)
             &cp_fence, &irq_mask
         );
         if (pr != 0) return static_cast<int>(pr);
+        g_dagu_turnip_active = 0;
         c->metal_published = 1U;
         return 0;
     }
@@ -800,7 +929,7 @@ dagu_gpu_probe_run(int live, uint8_t initial_perf_idx, char *row_out, size_t row
     if (row_out && row_cap) {
         snprintf(
             row_out, row_cap,
-            "gpu=a650(0x%08x) live=1 rc=%d stage=%u sqe=0x%08x opp=%uMHz metal=%u pool=%uM llcc=%u%u ubwc=4(hbb16)",
+            "gpu=a650(0x%08x) live=1 rc=%d stage=%u sqe=0x%08x opp=%uMHz metal=%u pool=%uM llcc=%u%u ubwc=4(hbb16) drv=%s",
             g_dagu_gpu_res.chip_id, rc,
             static_cast<unsigned>(g_dagu_gpu_res.stage_reached),
             g_dagu_gpu_res.sqe_version,
@@ -808,7 +937,8 @@ dagu_gpu_probe_run(int live, uint8_t initial_perf_idx, char *row_out, size_t row
             static_cast<unsigned>(g_dagu_gpu_res.metal_published),
             g_dagu_gpu_tune.pool_mib_requested,
             static_cast<unsigned>(g_dagu_gpu_tune.llcc_gpu_active),
-            static_cast<unsigned>(g_dagu_gpu_tune.llcc_htw_active)
+            static_cast<unsigned>(g_dagu_gpu_tune.llcc_htw_active),
+            g_dagu_turnip_active ? "turnip" : "legacy"
         );
     }
     return rc;

@@ -22,6 +22,12 @@ are stored in or distributed by this repository.
   plus ADT/daemon/boot-guard design patterns.
   https://github.com/yzddmr6/onepluspad-2pro-macos
 
+- **yzddmr6/TurnipMetal** (`MIT` / `BSD-2-Clause-Patent`, pinned `@ c84ebbe5011923757825a0e3c980fcba08983913`):
+  TurnipMetal kernel core (`scripts/dagu-gpu/TurnipMetalCore/`), dynamic 4 KiB
+  SMMU page-table allocator (`scripts/dagu-gpu/ArmSmmu4K/ArmSmmu4KPaged.*`),
+  and host ASan/UBSan kernel contract test suites (`scripts/dagu-gpu/tests/turnip/`).
+  https://github.com/yzddmr6/TurnipMetal
+
 - **sqlsec/Snapdragon-Hackintosh** (`APSL-2.0`):
   Inner Shareable normal memory & translation table walk concept for arm64 XNU.
   https://github.com/sqlsec/Snapdragon-Hackintosh
