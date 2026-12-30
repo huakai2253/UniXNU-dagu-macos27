@@ -75,6 +75,15 @@ jobs:
           path: device/.cache/turnip-metal-cache
           key: dagu-turnip-metal-c84ebbe501-410402205e-llvm21.1.8
 
+      - name: cache built TurnipMetal (<A6XX>, SW-PAC) Stage 0b output
+        id: turnip-build-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            device/out/dagu-turnip-stage0.ngpuadd2
+            device/out/TurnipMetal.trust.json
+          key: dagu-turnip-bundle-a650-${{ hashFiles('device/scripts/build-dagu-turnip-metal.py', 'device/scripts/rewrite-arm64e-pac.py', 'device/scripts/codesign-adhoc.py', 'device/scripts/build-macos27-metal-addon.py', 'UniXNU/scripts/build-boot-runtime.py') }}
+
       - name: resolve uefi repository
         if: ${{ inputs.build_uefi == true }}
         id: uefi
@@ -198,10 +207,14 @@ jobs:
           python3 -c 'import importlib.util, tempfile; from pathlib import Path; spec = importlib.util.spec_from_file_location("bbr", Path("scripts/build-boot-runtime.py")); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); out = Path("../device/out"); out.mkdir(parents=True, exist_ok=True); td = tempfile.TemporaryDirectory(); addon = mod.build_boot_shims(Path(td.name), pagesize=4096); (out / "dagu-bootshim-base.ngpuadd2").write_bytes(addon.read_bytes()); td.cleanup(); print("PASS: built bootshim/apfs_boot_util base NGPUADD2")'
 
           # Stage 0b: Build native Adreno 650 (<A6XX>) TurnipMetal.bundle + Tier 1 SW-PAC + 4K sign + merge into NGPUADD2
-          python3 ../device/scripts/build-dagu-turnip-metal.py \
-            --merge-addon ../device/out/dagu-bootshim-base.ngpuadd2 \
-            --addon-out ../device/out/dagu-turnip-stage0.ngpuadd2 \
-            --trust-out ../device/out/TurnipMetal.trust.json
+          if [ -f ../device/out/dagu-turnip-stage0.ngpuadd2 ] && [ -f ../device/out/TurnipMetal.trust.json ]; then
+            echo "CACHE HIT: reusing prebuilt Adreno 650 <A6XX> TurnipMetal.bundle NGPUADD2 ($(stat -f%z ../device/out/dagu-turnip-stage0.ngpuadd2) B)"
+          else
+            python3 ../device/scripts/build-dagu-turnip-metal.py \
+              --merge-addon ../device/out/dagu-bootshim-base.ngpuadd2 \
+              --addon-out ../device/out/dagu-turnip-stage0.ngpuadd2 \
+              --trust-out ../device/out/TurnipMetal.trust.json
+          fi
 
           # Stage 0c: Build dagu arm64e LaunchDaemons & 8 GB RAM perf overlay, merged on top of TurnipMetal NGPUADD2
           userland_args=(

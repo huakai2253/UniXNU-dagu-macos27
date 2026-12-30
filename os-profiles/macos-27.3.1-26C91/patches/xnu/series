@@ -55,7 +55,7 @@ arch:../../os/macos-27.3-26C5035r/patches/xnu-12377/memwired-kc-segment-release.
 arch:../../os/macos-27.3-26C5035r/patches/xnu-12377/memwired-cs-lazy-page-chunks.patch
 arch:../../os/macos-27.3-26C5035r/patches/xnu-12377/platform-error-name-address.patch
 arch:../../os/macos-27.3-26C5035r/patches/xnu-12377/window-outside-memory-adoption.patch
-arch:../../os/macos-27.3-26C5035r/patches/xnu-12377/config-search-report.patch
+arch:../../os/macos-27.3-26C5035r/patches/xnu-12377/contig-search-report.patch
 arch:../../os/macos-27.3-26C5035r/patches/xnu-12377/kmem-alloc-failure-report.patch
 arch:../../os/macos-27.3-26C5035r/patches/xnu-12377/macos-4k-zone-va-budget.patch
 arch:../../os/macos-27.3-26C5035r/patches/xnu-12377/cshash-signed-text-revalidation.patch

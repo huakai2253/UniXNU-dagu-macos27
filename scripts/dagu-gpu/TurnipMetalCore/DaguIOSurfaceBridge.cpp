@@ -24,7 +24,8 @@ wrapCodePointer(uint64_t addr)
 #if defined(__has_feature) && __has_feature(ptrauth_calls)
     void *p = ptrauth_sign_unauthenticated(
         reinterpret_cast<void *>(static_cast<uintptr_t>(addr)),
-        ptrauth_key_function_pointer, 0);
+        ptrauth_key_function_pointer,
+        ptrauth_function_pointer_type_discriminator(Fn));
     return reinterpret_cast<Fn>(p);
 #else
     return reinterpret_cast<Fn>(static_cast<uintptr_t>(addr));
