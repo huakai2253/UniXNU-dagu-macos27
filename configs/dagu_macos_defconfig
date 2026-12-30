@@ -1,5 +1,5 @@
 # Kernel configuration for Xiaomi Pad 5 Pro 12.4 (dagu, SM8250-AC) targeting
-# macOS 27.3 (26C5035r / Mac17,11, xnu-12377.121.6, arm64e with 3-tier SW-PAC).
+# macOS 27.3.1 (26C91 / Mac17,11, xnu-12377.121.6, arm64e with 3-tier SW-PAC).
 #
 # Merged after arch:configs/common.config, soc:configs/sm8250.config, and os:configs/macos.config.
 # SM8250-AC (ARMv8.2-A, 4x Cortex-A55 + 4x Cortex-A77) lacks hardware FEAT_PAuth (PAC)
@@ -36,7 +36,7 @@ CONFIG_XNU_NATIVE_UFS=y
 CONFIG_XNU_NATIVE_UFS_ARCHIVE="{tree}/build/dagu-ufs/libDaguUfs.a"
 CONFIG_XNU_SOURCE_STORAGE_TABLES="userdata"
 
-# Packed APFS Data seed RAM block device and owner root/cryptex chain (Mac17,11 / 26C5035r)
+# Packed APFS Data seed RAM block device and owner root/cryptex chain (Mac17,11 / 26C91)
 CONFIG_XNU_NATIVE_RAM_BLOCK=y
 CONFIG_XNU_VERIFIED_ROOT_PROBE=n
 CONFIG_XNU_OWNER_ROOT_AUDIT=y
@@ -47,8 +47,8 @@ CONFIG_XNU_OWNER_BOOT_MANIFEST=y
 CONFIG_XNU_OWNER_DATA_MOUNT=y
 CONFIG_XNU_OWNER_DATA_VOLUME_UUID="00000000-0000-0000-0000-000000000000"
 CONFIG_XNU_OWNER_UNION_SYSTEMOS=y
-# SystemOS cryptex APFS volume UUID from UniXNU profiles/os/macos-27.3-26C5035r/profile.toml
-CONFIG_XNU_OWNER_CACHE_VOLUME_UUID="6678E466-2F88-4C56-9408-DC7361BAA0BA"
+# SystemOS cryptex APFS volume UUID verified from macOS 27.3.1 (26C91) APSB superblock
+CONFIG_XNU_OWNER_CACHE_VOLUME_UUID="5D539B86-239C-47DB-AF3B-814AC7D54482"
 CONFIG_XNU_VERIFIED_ROOT_ARCHIVE="{tree}/build/verified-root-key/libVerifiedRootKey.a"
 
 # Link VerifiedRoot owner key anchor + force-load SW-PAC Tier 2/3 & dagu board driver hub
@@ -57,7 +57,7 @@ CONFIG_XNU_VERIFIED_ROOT_ARCHIVE="{tree}/build/verified-root-key/libVerifiedRoot
 #  libVerifiedRootKey.a is passed via EXTRA_LD_ARCHIVES because CONFIG_XNU_VERIFIED_ROOT_PROBE=n.)
 CONFIG_XNU_EXTRA_LD_ARCHIVES="{tree}/build/verified-root-key/libVerifiedRootKey.a -Wl,-force_load,{tree}/build/dagu-swpac/libDaguSwPac.a -Wl,-force_load,{tree}/build/dagu-drivers/libDaguDrivers.a"
 
-# Adreno 650 GPU + GMU + ArmSmmu4K (scripts/dagu-gpu/ + NativeAdrenoMetal.bundle)
+# Adreno 650 GPU + GMU + ArmSmmu4K + TurnipMetalCore (scripts/dagu-gpu/ + TurnipMetal.bundle)
 CONFIG_XNU_NATIVE_ADRENO=y
 CONFIG_XNU_NATIVE_ADRENO_ARCHIVE="{tree}/build/adreno650/libAdreno650.a"
 

@@ -239,11 +239,11 @@ run_self_test(const char *home_ppm, const char *storage_ppm)
                 "1-tap Manual Rollback switched Slot A -> Slot B & sealed CRC32");
     dagu_rec_render(&fb, &st);
 
-    /* Tap Back -> Tile 0 (Update) -> Verify & Stage */
+    /* Tap Back -> Tile 0 (Update) -> Verify & Stage (must stay 0% until apply_live_update succeeds) */
     (void)dagu_rec_handle_touch(&st, st.back_btn.x + 50U, st.back_btn.y + 50U);
     (void)dagu_rec_handle_touch(&st, st.tiles[0].x + 100U, st.tiles[0].y + 100U);
     ASSERT_TRUE(dagu_rec_handle_touch(&st, st.action1_btn.x + 50U, st.action1_btn.y + 50U) == DAGU_REC_CMD_APPLY_UPDATE &&
-                st.update_pct == 100U, "Update screen staged .daguupd");
+                st.update_pct == 0U, "Update screen requests live apply without faking 100%");
     dagu_rec_render(&fb, &st);
 
     /* Visit Firmware & Logs screens + Reboot tile */
@@ -376,19 +376,18 @@ apply_live_update(const char *esp_dir, dagu_rec_state_t *st)
     const char *updater = (access("/bin/dagu-updater.py", R_OK) == 0) ? "/bin/dagu-updater.py" : "scripts/dagu-updater/dagu-updater.py";
     char pubkey[512];
     snprintf(pubkey, sizeof(pubkey), "%s/EFI/DAGU/update-pub.pem", esp_dir);
-    int has_pub = (access(pubkey, R_OK) == 0);
+    if (access(pubkey, R_OK) != 0) {
+        st->update_pct = 0U;
+        snprintf(st->status_banner, sizeof(st->status_banner),
+                 "REFUSED: MISSING ED25519 PUBKEY (EFI/DAGU/update-pub.pem)");
+        return -4;
+    }
 
     pid_t pid = fork();
     if (pid < 0) {
         st->update_pct = 0U;
         snprintf(st->status_banner, sizeof(st->status_banner), "UPDATE FAILED: FORK ERROR");
         return -2;
-    }
-    if (!has_pub) {
-        st->update_pct = 0U;
-        snprintf(st->status_banner, sizeof(st->status_banner),
-                 "REFUSED: MISSING ED25519 PUBKEY (EFI/DAGU/update-pub.pem)");
-        return -4;
     }
     if (pid == 0) {
         char *argv[] = {
@@ -466,29 +465,43 @@ run_linux_fb(const char *fb_dev, const char *touch_dev, const char *esp_dir)
     uint32_t live_fw_ready = probe_live_firmware_ready(esp_dir);
     dagu_rec_state_t st;
     dagu_rec_init(&st, &bg, live_last_lba, live_fw_ready, 11U);
-    if (load_log_tail_file("/sys/fs/pstore/console-ramoops-0", &st) == 0U) {
-        (void)load_log_tail_file("/sys/fs/pstore/dmesg-ramoops-0", &st);
+    if (access("/sys/class/net/usb0", F_OK) == 0) {
+        snprintf(st.status_banner, sizeof(st.status_banner),
+                 "USB0 INTERFACE DETECTED | OEM PARTITIONS LOCKED");
+    }
+    if (load_log_tail_file("/sys/fs/pstore/console-ramoops-0", &st) == 0U &&
+        load_log_tail_file("/sys/fs/pstore/dmesg-ramoops-0", &st) == 0U) {
+        snprintf(st.log_lines[3], sizeof(st.log_lines[3]),
+                 (access("/sys/fs/pstore", R_OK) == 0) ? "[PSTORE] MOUNTED: NO RAMOOPS PANIC FILE"
+                                                       : "[PSTORE] UNAVAILABLE (/SYS/FS/PSTORE NOT MOUNTED)");
     }
     dagu_rec_render(&fb, &st);
 
     dagu_rec_cmd_t final_cmd = DAGU_REC_CMD_NONE;
     int tfd = touch_dev ? open(touch_dev, O_RDONLY) : -1;
-    if (tfd >= 0) {
+    if (tfd < 0) {
+        fprintf(stderr, "dagu-recovery: touchscreen input unavailable (%s)\n", touch_dev ? touch_dev : "none");
+        munmap(mem, map_sz);
+        close(fbfd);
+        return 1;
+    }
+    {
         struct input_absinfo abs_x = { 0 }, abs_y = { 0 };
         if (ioctl(tfd, EVIOCGABS(ABS_MT_POSITION_X), &abs_x) != 0) (void)ioctl(tfd, EVIOCGABS(ABS_X), &abs_x);
         if (ioctl(tfd, EVIOCGABS(ABS_MT_POSITION_Y), &abs_y) != 0) (void)ioctl(tfd, EVIOCGABS(ABS_Y), &abs_y);
 
         struct input_event ev;
         int32_t raw_x = 0, raw_y = 0;
-        int mt_lift_pending = 0;
+        int lift_pending = 0;
         while (read(tfd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
             if (ev.type == EV_ABS && (ev.code == ABS_MT_POSITION_X || ev.code == ABS_X)) raw_x = ev.value;
             if (ev.type == EV_ABS && (ev.code == ABS_MT_POSITION_Y || ev.code == ABS_Y)) raw_y = ev.value;
-            if (ev.type == EV_ABS && ev.code == ABS_MT_TRACKING_ID && ev.value == -1) mt_lift_pending = 1;
-            int tap_release = (ev.type == EV_KEY && ev.code == BTN_TOUCH && ev.value == 0) ||
-                              (ev.type == EV_SYN && ev.code == SYN_REPORT && mt_lift_pending);
-            if (tap_release) {
-                mt_lift_pending = 0;
+            if ((ev.type == EV_ABS && ev.code == ABS_MT_TRACKING_ID && ev.value == -1) ||
+                (ev.type == EV_KEY && ev.code == BTN_TOUCH && ev.value == 0)) {
+                lift_pending = 1;
+            }
+            if (ev.type == EV_SYN && ev.code == SYN_REPORT && lift_pending) {
+                lift_pending = 0;
                 uint32_t px = scale_evdev_axis(raw_x, abs_x.minimum, abs_x.maximum, fb.width  - 1U);
                 uint32_t py = scale_evdev_axis(raw_y, abs_y.minimum, abs_y.maximum, fb.height - 1U);
                 uint32_t lx = fb.rotate_cw90 ? py : px;

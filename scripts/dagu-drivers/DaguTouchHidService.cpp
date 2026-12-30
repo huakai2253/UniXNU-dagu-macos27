@@ -174,10 +174,11 @@ struct DaguTouchWorkLoopState {
     IOTimerEventSource *poll_timer;
     uint32_t            ticks;
     uint32_t            dispatched;
+    uint32_t            dropped_no_sink;
     int                 running;
 };
 
-static DaguTouchWorkLoopState g_touch_wl = { nullptr, nullptr, 0U, 0U, 0 };
+static DaguTouchWorkLoopState g_touch_wl = { nullptr, nullptr, 0U, 0U, 0U, 0 };
 
 static void
 dagu_touch_on_timer(OSObject *owner, IOTimerEventSource *sender)
@@ -185,7 +186,13 @@ dagu_touch_on_timer(OSObject *owner, IOTimerEventSource *sender)
     (void)owner;
     if (!g_touch_wl.running) return;
     g_touch_wl.ticks++;
-    (void)dagu_touch_hid_poll_at(1, dagu_board_now_us());
+    int rc = dagu_touch_hid_poll_at(1, dagu_board_now_us());
+    if (rc == -19) {
+        g_touch_wl.dropped_no_sink++;
+        if (g_touch_wl.dropped_no_sink == 1U) {
+            IOLog("DaguTouch: HX83121 touch report dropped (-ENODEV: no IOHIDDevice sink attached)\n");
+        }
+    }
     if (sender && g_touch_wl.running) {
         (void)sender->setTimeoutUS(g_touch_poll_us);
     }
@@ -320,6 +327,7 @@ dagu_touch_hid_start(int live, int rot_deg, char *row_out, size_t row_cap)
     g_touch_last_contact_us = 0U;
     g_touch_wl.ticks = 0U;
     g_touch_wl.dispatched = 0U;
+    g_touch_wl.dropped_no_sink = 0U;
     g_touch_poll_us = DAGU_TOUCH_POLL_IDLE_US;
 
     if (!live) {
@@ -353,12 +361,16 @@ dagu_touch_hid_start(int live, int rot_deg, char *row_out, size_t row_cap)
         }
         hid_started = dagu_touch_wl_start();
     }
+    int has_hid_sink = (g_touch_sink && g_touch_sink != dagu_touch_default_sink) ? 1 : 0;
+#if DAGU_HAS_IOHIDDEVICE_HEADER && defined(HOST_XNU_IOKIT_HID_IOHIDDEVICE_H)
+    if (g_touch_hid_dev) has_hid_sink = 1;
+#endif
     if (row_out && row_cap) {
         snprintf(
             row_out, row_cap,
-            "touch=hx83121 live=1 clk=%d rc=%d icid=0x%08x rot=%u hid=%uB wl=%d",
+            "touch=hx83121 live=1 clk=%d rc=%d icid=0x%08x rot=%u hid=%uB wl=%d hid_sink=%d",
             clk_rc, rc, g_touch_icid, static_cast<unsigned>(rot) * 90U,
-            static_cast<unsigned>(DAGU_HX_HID_REPORT_BYTES), hid_started
+            static_cast<unsigned>(DAGU_HX_HID_REPORT_BYTES), hid_started, has_hid_sink
         );
     }
     return rc;

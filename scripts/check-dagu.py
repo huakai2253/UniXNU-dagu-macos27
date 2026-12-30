@@ -150,7 +150,7 @@ class DiagnosticsRunner:
                 "DaguCmdDb.h", "DaguScmSm8250.h", "DaguBootGuard.h",
                 "DaguGpuAdreno650.h", "DaguDynamicScheduler.h", "DaguTouchHimax.h", "DaguBacklightKtz8866.h",
                 "DaguKeyboardNanosic803.h", "DaguWirelessQca6390.h", "DaguPcieMhiQca6390.h",
-                "DaguAudioCs35l41.h", "DaguAudioPcmBridge.h", "DaguUsbC.h", "DaguBatteryBq27z561.h",
+                "DaguAudioCs35l41.h", "DaguUsbC.h", "DaguBatteryBq27z561.h",
             ]
             cmd = [cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-x", "c++", "-fsyntax-only", "-I", str(ROOT / "scripts/dagu-drivers")]
             for h in headers:

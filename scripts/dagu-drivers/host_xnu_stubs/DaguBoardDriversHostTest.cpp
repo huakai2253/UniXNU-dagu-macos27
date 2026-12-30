@@ -21,7 +21,7 @@
 #include "DaguGpuAdreno650.h"
 #include "DaguTouchHimax.h"
 #include "DaguBacklightKtz8866.h"
-#include "DaguAudioPcmBridge.h"
+#include "DaguAudioCs35l41.h"
 #include "DaguPcieMhiQca6390.h"
 #include "DaguDynamicScheduler.h"
 #include "DaguUsbC.h"
@@ -121,11 +121,9 @@ struct dagu_board_telemetry_t {
     uint32_t fw_ingested_mask;
 };
 extern void dagu_board_export_telemetry(dagu_board_telemetry_t *out);
-extern uint32_t dagu_audio_service_write_s16(const int16_t *interleaved_lr, uint32_t frames);
-extern uint32_t dagu_audio_service_drain_tdm(int32_t *tdm_out_lr, uint32_t frames);
 extern uint32_t dagu_audio_service_poll_faults(void);
 extern int dagu_wifi_service_start(int live, uint64_t amss_dma_phys, uint32_t amss_bytes, char *row_out, size_t row_cap);
-extern int dagu_wifi_service_tx_frame(const uint8_t *eth_frame, uint16_t len);
+extern uint32_t dagu_kbd_dropped_no_sink(void);
 extern int dagu_bt_service_start(int live, const uint8_t *rampatch_tlv, size_t rampatch_len,
                                  const uint8_t *nvm_tlv, size_t nvm_len, char *row_out, size_t row_cap);
 extern int dagu_usbc_set_orientation(int orient_mode);
@@ -568,6 +566,11 @@ static void soc_wr(void *v, uint64_t phys, uint32_t val) {
                     memcpy(s->rx_buf, kVerEvt, sizeof(kVerEvt));
                     s->rx_pos = 0;
                     s->rx_avail = sizeof(kVerEvt);
+                } else if (s->tx_len == 4U && s->tx_buf[0] == 0x01 && s->tx_buf[1] == 0x03 && s->tx_buf[2] == 0x0C && s->tx_buf[3] == 0x00) {
+                    static const uint8_t kResetEvt[7] = { 0x04, 0x0E, 0x04, 0x01, 0x03, 0x0C, 0x00 };
+                    memcpy(s->rx_buf, kResetEvt, sizeof(kResetEvt));
+                    s->rx_pos = 0;
+                    s->rx_avail = sizeof(kResetEvt);
                 }
                 s->irq |= GENI_M_IRQ_CMD_DONE;
             } else {
@@ -750,7 +753,7 @@ int main() {
     ASSERT_CONTAINS(dagu_kbd_row,       "kbd=nanosic803 live=1 clk=0 rc=0 dock=1 lid=open");
     ASSERT_CONTAINS(dagu_wifi_row,      "wifi=qca6390 live=1 rc=0 bhi=0 link=Gen2x1 id=17cb:1101");
     ASSERT_CONTAINS(dagu_bt_row,        "bt=qca6390 live=1 clk=0 rc=0 soc=0x40020110 baud=3000000 swctrl=1");
-    ASSERT_CONTAINS(dagu_audio_row,     "audio=4x-cs35l41 live=1 clk=0 rc=0 online=4/4 rot=90 tdm=48k faults=0x00000000");
+    ASSERT_CONTAINS(dagu_audio_row,     "audio=4x-cs35l41 live=1 clk=0 rc=0 online=4/4 rot=90 faults=0x00000000 ioaudio2=none");
     ASSERT_CONTAINS(dagu_usbc_row,      "usbc=dwc3+ps5169 live=1 clk=0/0 ps=0(0x5169) xhci=0(v1.10,ports=2,slots=64)");
     ASSERT_CONTAINS(dagu_power_row,     "power=2x-bq27z561 live=1 clk=0/0 rc=0 cells=2/2 soc=82% 4115mV -1290mA 8150/10000mAh 31.0C");
 
@@ -820,7 +823,7 @@ int main() {
         mhz = dagu_gpu_dvfs_update(t, 800U, 8333U, 1500U, DAGU_TEMP_READ_HW);
     }
     ASSERT_TRUE(mhz == 305U && g_host_gpu_mock.gmu_last_perf_idx == 1U, "Sustained idle relaxes GPU smoothly to 305 MHz");
-    ASSERT_TRUE(g_host_gpu_mock.turnip_tick_calls >= 1U, "DVFS updates drive DaguTurnipA650Tick watchdog/sweeper");
+    ASSERT_TRUE(g_host_gpu_mock.turnip_tick_calls == 1U, "DVFS updates gate DaguTurnipA650Tick strictly to 1 Hz (not 62.5 Hz)");
 
     uint32_t s_mhz = 0, g_mhz = 0, p_mhz = 0;
     dagu_cpu_sched_update(2000000ULL, 10U, 85U, 95U, DAGU_TEMP_READ_HW, &s_mhz, &g_mhz, &p_mhz);
@@ -837,19 +840,12 @@ int main() {
     ASSERT_TRUE(bp && bp->cells_online == 2U && bp->soc_pct == 82U && bp->rem_cap_mah == 8150U && bp->time_to_empty_min > 300U,
                 "Dual BQ27Z561 10,000 mAh pack snapshot accurate");
 
-    /* 5. Exercise LPASS Tertiary TDM 48 kHz PCM ring & QCA6390 BHI/BT */
-    int16_t pcm_in[8] = { 1000, -1000, 2000, -2000, 3000, -3000, 4000, -4000 };
-    int32_t tdm_out[8] = {};
-    ASSERT_TRUE(dagu_audio_service_write_s16(pcm_in, 4U) == 4U &&
-                dagu_audio_service_drain_tdm(tdm_out, 4U) == 4U && tdm_out[0] == (1000 * 256) && tdm_out[1] == (-1000 * 256),
-                "TDM 24-bit PCM ring round-trip OK");
+    /* 5. Exercise CS35L41 fault poll & QCA6390 BHI/BT (zero fake RAM-only audio/wifi rings) */
     ASSERT_TRUE(dagu_audio_service_poll_faults() == 0U, "CS35L41 fault poll clean");
 
     char wrow[160] = {}, brow[160] = {};
     ASSERT_TRUE(dagu_wifi_service_start(1, 0x90000000ULL, 65536U, wrow, sizeof(wrow)) == 0, "QCA6390 BHI AMSS boot OK");
     ASSERT_CONTAINS(wrow, "ee=2");
-    uint8_t eth[64] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
-    ASSERT_TRUE(dagu_wifi_service_tx_frame(eth, sizeof(eth)) == 0, "Wi-Fi 802.3 TX ring enqueue OK");
     uint8_t tlv[64] = { QCA_TLV_TYPE_NVM, 60, 0, 0 };
     ASSERT_TRUE(dagu_bt_service_start(1, nullptr, 0, tlv, sizeof(tlv), brow, sizeof(brow)) == 0, "BT TLV download OK");
     ASSERT_CONTAINS(brow, "tlv=0+1");
@@ -860,7 +856,8 @@ int main() {
     uint16_t lv_before = dagu_backlight_current_level();
     int vol_before = dagu_audio_get_volume_db();
     ASSERT_TRUE(dagu_gpu_dvfs_current_mhz() == 305U, "GPU is idle at 305 MHz before keyboard event at t=50s");
-    ASSERT_TRUE(dagu_kbd_poll_once(1) == 3, "Nanosic 803 parsed 3 embedded HID packets (KBD + BrtUp + VolUp)");
+    ASSERT_TRUE(dagu_kbd_poll_once(1) == 2 && dagu_kbd_dropped_no_sink() == 1U,
+                "Nanosic 803 handled 2 local hotkeys (BrtUp + VolUp) and honestly counted 1 dropped KBD packet (no HID sink)");
     ASSERT_TRUE(dagu_gpu_dvfs_current_mhz() >= 587U, "Keyboard input at t=50s uptime auto-boosted GPU >= 587 MHz");
     ASSERT_TRUE(dagu_kbd_get_stats()->kbd_reports == 1U && dagu_kbd_get_stats()->consumer_reports == 2U, "Nanosic stats accurate");
     ASSERT_TRUE(dagu_backlight_current_percent() == bl_before + 10 && dagu_backlight_current_level() > lv_before,

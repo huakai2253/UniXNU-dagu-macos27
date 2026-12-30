@@ -211,6 +211,7 @@ def cmd_pull_firmware(args: argparse.Namespace) -> None:
     overlay_fw_dir.mkdir(parents=True, exist_ok=True)
     existing = PROP_FILE.read_text(encoding="utf-8") if PROP_FILE.is_file() else ""
     new_lines: list[str] = []
+    pulled_ok = 0
     for fname, consumer in REQUIRED_DEVICE_FW:
         dst = PULLED_FW_DIR / fname
         remote = f"{args.remote_dir.rstrip('/')}/{fname}"
@@ -226,6 +227,7 @@ def cmd_pull_firmware(args: argparse.Namespace) -> None:
         rel = f".cache/firmware/device-pulled/{fname}"
         if ok:
             (overlay_fw_dir / fname).write_bytes(data)
+            pulled_ok += 1
         else:
             dst.unlink(missing_ok=True)
         if ok and rel not in existing:
@@ -235,7 +237,12 @@ def cmd_pull_firmware(args: argparse.Namespace) -> None:
             for ln in new_lines:
                 f.write(ln + "\n")
         print(f"Appended {len(new_lines)} verified hashes to {PROP_FILE}")
-    print(f"Synced validated blobs to {overlay_fw_dir}")
+    if pulled_ok == 0:
+        raise SystemExit(
+            f"pull-firmware failed: 0/{len(REQUIRED_DEVICE_FW)} validated blobs pulled from {args.remote_dir} "
+            "(ensure device is connected via ADB with read access to vendor firmware)."
+        )
+    print(f"Synced {pulled_ok}/{len(REQUIRED_DEVICE_FW)} validated blobs to {overlay_fw_dir}")
 
 
 def cmd_pack_bt_bundle(args: argparse.Namespace) -> None:

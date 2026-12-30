@@ -321,6 +321,18 @@ dagu_qca_bt_verify_hci_reset_evt(const uint8_t *evt, size_t len)
             evt[6] == 0x00U) ? 1 : 0;
 }
 
+static inline int
+dagu_qca_bt_send_hci_reset(const dagu_qca_bt_ops_t *ops)
+{
+    static const uint8_t kHciReset[4] = { 0x01U, 0x03U, 0x0CU, 0x00U };
+    uint8_t evt[16];
+    size_t got = 0U;
+    if (!ops || !ops->uart_tx || !ops->uart_rx) return -1;
+    if (ops->uart_tx(ops->ctx, kHciReset, sizeof(kHciReset)) != 0) return -2;
+    if (ops->uart_rx(ops->ctx, evt, sizeof(evt), &got) != 0) return -3;
+    return dagu_qca_bt_verify_hci_reset_evt(evt, got) ? 0 : -4;
+}
+
 /* ---- DAGUBTFW Container Parser (built by scripts/dagu-device-toolkit.py pack-bt-bundle) ---- */
 #define DAGU_BT_BUNDLE_HEADER_BYTES   24U
 #define DAGU_BT_BUNDLE_VERSION        1U

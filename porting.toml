@@ -31,7 +31,7 @@ procedure = [
   "Validate all cross-file invariants, DTS compilation, Kconfig flags, SW-PAC rewriter tests, and porting record via bash scripts/verify-all.sh.",
 ]
 findings = [
-  "Upgraded primary target to macOS 27.3.1 (26C91) via native UniXNU device-local os-profiles/macos-27.3.1-26C91/ and pins/apple-26C91.lock.toml (all 77 upstream xnu-12377 patches verified exact including contig-search-report.patch), removed macos-15/26C5035r CI fallbacks and legacy GPU dual-track boot-args from board.toml and package.yml, installed glslang/packaging and added TurnipMetal Stage 0b artifact caching in macos-26 CI, and unified the entire macOS 27.3.1 stack onto pure TurnipMetal (<A6XX>) + 3-tier SW-PAC.",
+  "Upgraded primary target to macOS 27.3.1 (26C91) via native UniXNU device-local os-profiles/macos-27.3.1-26C91/ and pins/apple-26C91.lock.toml (all 77 upstream xnu-12377 patches verified exact including contig-search-report.patch), synced configs/dagu_macos_defconfig CONFIG_XNU_OWNER_CACHE_VOLUME_UUID to 26C91 SystemOS (5D539B86-239C-47DB-AF3B-814AC7D54482), installed glslang/packaging and TurnipMetal Stage 0b caching in macos-26 CI, and unified the entire macOS 27.3.1 stack onto pure TurnipMetal (<A6XX>) + 3-tier SW-PAC.",
   "Ported 5 chip-independent XNU 12377 patches (11..15: 4K COMPRESSOR_FREE_RESERVED_LIMIT=512 parity, Inner Shareable normal memory/table walks, PERSONA_OP_PIDINFO_AUDIT_TOKEN, Darwin 26 FD_CLOFORK/F_DUPFD_CLOFORK/fchflagsat/fsctlat semantics, and DEBUG-only vm.footprint_suspend sysctl).",
   "Full 4-stage macOS 27.3 cloud build passed GREEN on macos-26 (run 52543403098: 784,831 SW-PAC instructions rewritten with 0 fallbacks, 256 MiB payload.img + 8 artifacts uploaded).",
   "Full 190-file audit hardened board.toml ([payload.release] adds dagu-hw-live=1, iPadOS 17 override removes Mac17,11 ADT keys and macOS 27 payload.release, [firmware].submodules lists all 5 Mu-Silicium submodules), removed unconsumed CONFIG_XNU_DAGU_* flags in dagu_macos_defconfig, removed stale sm8250 git pin from unixnu.lock, fixed package.yml absolute UNIXNU_DTB, and fixed legacy dagu-bootpt-fb.patch VBAR slot-11 overflow + L1-entry-2 L2 lookup.",
@@ -191,7 +191,7 @@ procedure = [
 findings = [
   "2026-12-10: LUN0 userdata start 0x290000 / 4096 B sector and 256 GB SKU (/dev/block/sda34) confirmed on target unit.",
   "NativeUfs.cpp hardened against unsigned underflow in native_ufs_log_open(), non-4096-dividing GPT entry sizes in native_ufs_part_find(), and empty/invalid manifest in startRootUnverified() (now populating gStoreGeometry directly).",
-  "build-dagu-ufs.py removes all fake/dead weak stubs (native_ioa2_audio_publish, native_pm_power_source_update, native_hid_publish_report, native_gop_handoff_*) from DaguPmgrAnchor.cpp and keeps only real XNU/VerifiedRoot hooks.",
+  "build-dagu-ufs.py removes all fake/dead weak stubs (native_ioa2_audio_publish, native_pm_power_source_update, native_hid_publish_report, native_gop_handoff_*, sheng_sched_has_active_gpu_render) and eliminates synthetic UUID-repeated SHA-384 digest fabrication in native_verified_block_manifest_sha384 (returns 0 until real verified-root manifest is active).",
   "DaguPartitionGuard.h 8 MiB-aligned macOS partition planner and OEM partition firewall pass ASan/UBSan self-tests.",
   "macOS 27.3.1 (26C91) APFS volume UUIDs (OS F0E48403-5DA1-4FCB-9A47-9ECA8B7D9D5A, SystemOS 5D539B86-239C-47DB-AF3B-814AC7D54482, AppOS 8954AB8F-1EC7-4520-B41C-D1739B3E5597) verified directly from Apple CDN APSB superblocks and synced with board.toml.",
 ]
@@ -263,7 +263,7 @@ procedure = [
 ]
 findings = [
   "DaguTouchHidService.cpp HID report descriptor now matches native 1600x2560 X/Y Logical Maximum (0..1599 x 0..2559), DaguTlmmSm8250.h routes TLMM IRQs to APSS (TARGET_PROC=3), and DaguGeniBus.h validates rx buffers before I2C stretch writes.",
-  "DaguTouchHidService.cpp removes fake-success weak stub fallback (returns explicit error when no HID sink/IOHIDDevice is registered); HID report descriptor matches native 1600x2560 (0..1599 x 0..2559).",
+  "DaguTouchHidService.cpp tracks dropped_no_sink instead of swallowing -19 and reports hid_sink=0 honestly when no IOHIDDevice is attached; DaguKeyboardService.cpp returns only actually delivered/local-hotkey counts and tracks dropped_no_sink instead of counting dropped HID frames as dispatched.",
 ]
 completion = [
   "Multi-touch, magnetic keyboard, trackpad, and Hall lid events work reliably in macOS WindowServer.",
@@ -300,7 +300,7 @@ procedure = [
 ]
 findings = [
   "Removed all 17 legacy NativeAdreno GPU pipeline files and eliminated dual-track switching: libAdreno650.a now builds ONLY the SM8250 GMU SMMU CB5 + HFI cold-start minimal closure (7 units + A650Gmu.c) plus pure TurnipMetalCore (10 units + DaguTurnipRings + DaguTurnipDevice + ArmSmmu4KPaged). Fixed SM8250 GPU SMMU stream IDs in DaguTurnipDevice.cpp to exact dagu.dtb {0x0000, 0x0001, 0x0400, 0x0401}.",
-  "DaguGpuProbe.cpp stripped all fake-success GMU/SMMU/scratch-register fallbacks (requires real GMU SMMU, real A650GmuColdStart + cmd-db HFI startup, real A650GmuPowerGx HFI voting, real GMU_HOST2GMU_INTR_SET bit 31 GX collapse, and real DaguTurnipA650StartAndPublish).",
+  "DaguBoardHardware.h fixes DAGU_GPU_SMMU_SIZE to 128 KiB (0x20000, required by ArmSmmu4KProgram >= 0x20000 and DaguTurnipDevice); DaguGpuProbe.cpp gates DaguTurnipA650Tick() strictly to 1 Hz (instead of 62.5 Hz), propagates A650GmuPowerGx failures out of dagu_turnip_power_acquire(), polls GMU_SPTPRAC_PWR_CLK_STATUS after GX collapse OOB, removes hardcoded 45 C TSENS fallback in favor of DAGU_TEMP_INVALID (-273150), logs LLCC/UBWC tune failures, and exports strong sheng_sched_has_active_gpu_render().",
   "Milestone M3 native macos-26 build PASSED end-to-end (run 52802218918): compiled Adreno 650 <A6XX> Mesa/Turnip/ir3 (657 objects) + LLVM 21.1.8 (1013 objects) + TurnipMetal.bundle + libAdrenoCompiler.dylib, applied Tier 1 SW-PAC rewriting + 4 KiB ad-hoc signing (TurnipMetal CDHash 496d7e6da1234b59acb630dd8e0f949e94c7ea00, libAdrenoCompiler CDHash adc43062f3d08c2f83ffca25f03d83404495736c, 4.8 MB NGPUADD2), and sealed into macOS 27.3.1 (26C91) owner-trust.bundle; DaguIOSurfaceBridge.cpp hardened with ptrauth_function_pointer_type_discriminator(Fn) for arm64e type-discriminated calls.",
   "TurnipMetal's official ASan/UBSan kernel contract suites (paged-boundaries, gpu-device, sparse-memory) pass 100% against both fake and real Adreno 650 CP models (tests/a650/GpuMachine.h); ArmSmmu4KPaged, DaguTurnipRings, DaguTurnipDevice, and DaguIOSurfaceBridge pass AArch64 -mgeneral-regs-only static audit (4/4 OK, 0 static ctors, 0 FP/NEON).",
   "DaguGpuProbe.cpp & DaguCmdDb.h & DaguScmSm8250.h hardened: unlocked spinlock before GMU/EPSS actuation, fixed A650 OOB clear bit 31 (was 22), fixed secondary bring-up UAF & null-map guard, replaced Device-nGnRnE memcmp() with volatile byte reads, and marked SMC x4/x5 as +r.",
@@ -338,7 +338,7 @@ procedure = [
 findings = [
   "DaguPcieMhiQca6390.h GENI SE5 UART now configures RX_STALE_CNT, drains full multi-word RX bursts instead of stopping after the first 4 bytes, validates TX length, and aborts on timeout; DaguWirelessQca6390.h adds baudrate transition delay and TLV chunk pacing.",
   "bluetooth@994000 omits unixnu,adt-name in sm8250.dtsi (mapped directly by DaguWirelessService.cpp) so arm-io retains a non-zero 16 MiB-aligned base; full ath11k 802.11ax MAC/data-plane and IOBluetoothHCIController remain post-boot milestones.",
-  "dts/dagu.dts QCA6390 PCIe0/UART wiring unchanged across the M3 TurnipMetal GPU transition.",
+  "Removed dead-end RAM-only Wi-Fi 802.3 ring (dagu_wifi_eth_ring_*, dagu_wifi_service_tx_frame/rx_pop) from DaguPcieMhiQca6390.h and DaguWirelessService.cpp; DaguWirelessService.cpp now sends and verifies post-download HCI_Reset (01 03 0C 00 -> 04 0E 04 01 03 0C 00) via dagu_qca_bt_send_hci_reset().",
 ]
 completion = [
   "QCA6390 Bluetooth pairs reliably and Wi-Fi 6 associates and passes sustained traffic.",
@@ -388,19 +388,19 @@ evidence = [
 id = "audio"
 status = "host-verified"
 components = []
-paths = ["dts/dagu.dts", "scripts/dagu-drivers/DaguAudioCs35l41.h", "scripts/dagu-drivers/DaguAudioPcmBridge.h", "scripts/dagu-drivers/DaguAudioService.cpp"]
+paths = ["dts/dagu.dts", "scripts/dagu-drivers/DaguAudioCs35l41.h", "scripts/dagu-drivers/DaguAudioService.cpp"]
 inputs = [
   "Four Cirrus CS35L41 smart amplifiers on I2C (SE3 addresses 0x41/0x43 + SE1 addresses 0x40/0x41) + LPASS Tertiary TDM 48 kHz interface.",
 ]
 configuration = [
-  "DaguAudioService.cpp implements quad CS35L41 I2C init (including SP_FORMAT/SP_ENABLES/PWRCTL2), boost configuration, orientation-aware stereo channel rotation, fault-IRQ mute protection, and an ARM64 acquire/release SPSC 48 kHz Tertiary TDM PCM ring buffer.",
+  "DaguAudioService.cpp implements quad CS35L41 I2C init (including SP_FORMAT/SP_ENABLES/PWRCTL2), boost configuration, orientation-aware stereo channel rotation, hardware volume/mute, and fault-IRQ mute protection.",
 ]
 procedure = [
-  "Verify quad CS35L41 I2C sequences, orientation channel swap, and fault mute under ASan/UBSan; validate live LPASS ADSP/DMA clocking and IOAudio2Device hookup on hardware.",
+  "Verify quad CS35L41 I2C sequences, orientation channel swap, and fault mute under ASan/UBSan; implement real LPASS ADSP/TDM DMA and IOAudio2Device hookup during live silicon bring-up.",
 ]
 findings = [
-  "DaguAudioCs35l41.h now programs SP_FORMAT (24-bit TDM), SP_ENABLES, and PWRCTL2 and clamps stored volume state; DaguAudioPcmBridge.h uses ARM64 acquire/release atomics on wr_idx/rd_idx.",
-  "Removed fake no-op native_ioa2_audio_publish weak stub from DaguAudioService.cpp; quad CS35L41 hardware init, orientation routing, and 48 kHz TDM ring remain verified while hardware LPASS ADSP clock enablement awaits live silicon bring-up.",
+  "DaguAudioCs35l41.h programs SP_FORMAT (24-bit TDM), SP_ENABLES, and PWRCTL2 and clamps stored volume state.",
+  "Deleted dead-end RAM-only DaguAudioPcmBridge.h and removed dagu_audio_service_write_s16/drain_tdm and fake tdm=48k log from DaguAudioService.cpp (honestly logs ioaudio2=none until real LPASS TDM DMA + IOAudio2Device are implemented).",
 ]
 completion = [
   "All four CS35L41 speakers play 48 kHz macOS CoreAudio with automatic orientation stereo rotation.",
@@ -435,7 +435,7 @@ procedure = [
 ]
 findings = [
   "DaguUsbC.h now halts xHCI (RUN=0 -> wait USBSTS.HCH==1) before asserting HCRST per xHCI Spec §5.4.1.1; dagu-thermald reads signed 64-bit DaguDieTempMilliC and backs off on notification failure instead of tight KeepAlive respawns.",
-  "Removed fake no-op native_pm_power_source_update weak stub from DaguPowerService.cpp; DaguBoardRegistryService now publishes live dual-cell battery telemetry (DaguBatterySocPct/VoltageMv/CurrentMa/Charging) directly to IORegistry.",
+  "Removed fake no-op native_pm_power_source_update weak stub from DaguPowerService.cpp; DaguBoardRegistryService publishes live dual-cell battery telemetry (DaguBatterySocPct/VoltageMv/CurrentMa/Charging) and skips invalid TSENS sentinels; dagu-thermald --once fails non-zero when DaguBoardDrivers or DaguDieTempMilliC is unavailable and logs IOServiceAddInterestNotification errors.",
 ]
 completion = [
   "macOS reports accurate dual-cell battery percentage/charging state and USB-C devices/DP output enumerate cleanly.",
@@ -473,7 +473,7 @@ procedure = [
 findings = [
   "Full 4-stage macOS 27.3 build passed GREEN on macos-26 (run 52543403098); package.sh converted to LF line endings.",
   "DaguBoardDrivers.cpp removes dead native_adreno_diag_enabled and fake CPU utilization fallback (strictly derives CPU load from PMU sampler, real XNU averunnable, and live KGSL GPU busy percentage) and publishes live battery properties on DaguBoardRegistryService. build-macos27-metal-addon.py stripped legacy NativeAdrenoMetal.bundle build code in favor of scripts/build-dagu-turnip-metal.py.",
-  "dagu-boot-healthy.c probes partitions read-only before remounting ESP read-write (protecting OEM VFAT partitions) and retries waitpid on EINTR; dagu-firmware-loader drops partial unvalidated GPU blobs; dagu-updater.py blocks double-apply over healthy backup slots and downgrades; make-macos-data-seed-linux.py fixes missing shutil import, catalog dentry deduplication, and NXSB checkpoint validation; dagu_recovery_ui.c supports MT Type-B touch, refuses unsigned updates without pubkey, and reverts guard RAM on write failure.",
+  "dagu-boot-healthy.c probes disk{0..7}s{1..64} read-only (covering dagu macos_esp at disk0s35+ beyond sda34 userdata); build-dagu-userland.py applies mandatory Tier 1 SW-PAC rewriting to all 3 arm64e LaunchDaemons before 4 KiB signing; dagu_recovery_ui.c moves pubkey validation before fork(), deduplicates touch lift events, fails non-zero without touch input, probes live usb0/pstore, and never fakes update_pct=100 before apply_live_update() succeeds; make-macos-data-seed-linux.py removes hardcoded maintainer paths; DaguResetSystemLib.c implements real PM8150 PON_REASON_RECOVERY/0x77665502 warm reboot for L\"recovery\"; DaguBootMenuApp.c surfaces on-screen errors when Boot Guard save or EFI launch fails.",
 ]
 completion = [
   "Full macOS 27.3 kernel, prelink, payload, UEFI boot image, and userland addon assemble cleanly on macOS host and boot on unlocked hardware.",
@@ -509,7 +509,7 @@ procedure = [
 findings = [
   "BootProgress.c masks DAIF.I around TTBR0_EL1 borrow and holds gBusy across queue/view-fail updates; build-dagu-boot-progress.py converted to LF and strips -MD/-MP.",
   "verify-all.sh broadens FP/NEON disassembly regex and checks .init_array; check-dagu.py verifies LF across all shell/build scripts, rglob('*.py'), and nested uefi-dagu OEM blobs; dagu-device-toolkit.py never fabricates DRAM on missing /proc/meminfo and removes invalid pulled blobs; setup-wsl2-e-drive.bat and install-wsl2-e-drive.ps1 fix empty-arg UAC crash, .wslconfig.bak preservation, and atomic rootfs download.",
-  "verify-all.sh and check-dagu.py now enforce 46 checks including 26C91 OS profile parity, scripts/fetch-macos-ipsw-members.py --self-test, scripts/build-dagu-turnip-metal.py --self-test, zero legacy GPU dual-track files, TurnipMetalCore ASan/UBSan contract tests (fake + Adreno 650 CP model), and AArch64 static audits across ArmSmmu4KPaged, DaguTurnipRings, DaguTurnipDevice, and DaguIOSurfaceBridge.",
+  "dagu-device-toolkit.py pull-firmware now exits non-zero if 0 validated blobs are pulled; check-dagu.py removes deleted DaguAudioPcmBridge.h from syntax header list; DaguBoardDriversHostTest.cpp verifies honest dropped_no_sink counting and zero fake audio/wifi rings.",
 ]
 completion = [
   "Every claimed milestone has a reproducible verification command, clear host-vs-device boundary, and passing automated check.",

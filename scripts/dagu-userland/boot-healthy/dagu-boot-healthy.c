@@ -141,8 +141,9 @@ run_exec_quiet(char *const argv[])
     return (WIFEXITED(status) && WEXITSTATUS(status) == 0) ? 0 : -3;
 }
 
-/* Probe /dev/disk{0..5}s{1..8} READ-ONLY first so OEM VFAT partitions (modem/bluetooth/dsp/logfs)
- * are never dirtied; ONLY remount read-write if EFI/DAGU/boot-guard.bin actually exists. */
+/* Probe /dev/disk{0..7}s{1..64} READ-ONLY first (dagu userdata is sda34, so macos_esp is s35+)
+ * so OEM VFAT partitions (modem/bluetooth/dsp/logfs) are never dirtied; ONLY remount read-write
+ * if EFI/DAGU/boot-guard.bin actually exists. */
 static int
 confirm_via_temp_esp_mount(void)
 {
@@ -152,8 +153,8 @@ confirm_via_temp_esp_mount(void)
     (void)chmod(mnt, 0700);
 
     int result = -2;
-    for (int d = 0; d <= 5 && result != 0; d++) {
-        for (int s = 1; s <= 8 && result != 0; s++) {
+    for (int d = 0; d <= 7 && result != 0; d++) {
+        for (int s = 1; s <= 64 && result != 0; s++) {
             char dev[32];
             snprintf(dev, sizeof(dev), "/dev/disk%ds%d", d, s);
             struct stat st;

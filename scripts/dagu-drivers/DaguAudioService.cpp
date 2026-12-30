@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 /*
- * Xiaomi Pad 5 Pro 12.4 (dagu, SM8250-AC) Quad CS35L41 + LPASS Tertiary TDM + IOAudio2 Service.
+ * Xiaomi Pad 5 Pro 12.4 (dagu, SM8250-AC) Quad CS35L41 Smart Amplifier Service.
  *
- * Brings up QUPv3 Wrap0 SE1/SE3 clocks, initializes all 4 CS35L41 smart amplifiers (TL/TR/BR/BL),
- * applies display-orientation stereo routing, initializes the LPASS Tertiary TDM PCM ring buffer,
- * and monitors fatal speaker faults with synchronized amp + PCM emergency mute.
+ * Brings up QUPv3 Wrap0 SE1/SE3 clocks, initializes all 4 CS35L41 smart amplifiers (TL/TR/BR/BL)
+ * over BE32 I2C, applies display-orientation stereo routing, controls hardware amplifier volume/mute,
+ * and monitors fatal IRQ1 speaker faults with immediate hardware mute.
+ *
+ * Note: LPASS Tertiary TDM DMA, WCD938x codec, and IOAudio2Device are not yet implemented;
+ * no fake RAM-only PCM ring is exposed.
  */
 #include <IOKit/IOLib.h>
 #include <stdint.h>
@@ -19,14 +22,13 @@
 #include "DaguBoardHardware.h"
 #include "DaguClockSm8250.h"
 #include "DaguGeniBus.h"
-#include "DaguAudioPcmBridge.h"
+#include "DaguAudioCs35l41.h"
 
 extern "C" {
 
 extern const dagu_mmio_ops_t *dagu_board_get_mmio_ops(void);
 
 static dagu_cs35l41_quad_state_t g_dagu_amp_st = {};
-static dagu_pcm_ring_t           g_dagu_pcm_ring = {};
 static int                       g_dagu_audio_live = 0;
 static int                       g_dagu_audio_vol_db = -12;
 static int                       g_dagu_audio_muted = 0;
@@ -64,7 +66,7 @@ audio_delay_ms(void *ctx, uint32_t ms)
 int
 dagu_audio_service_start(int live, int rot_deg, char *row_out, size_t row_cap)
 {
-    dagu_pcm_ring_init(&g_dagu_pcm_ring, 48000U, 24U);
+    memset(&g_dagu_amp_st, 0, sizeof(g_dagu_amp_st));
     g_dagu_audio_live = live ? 1 : 0;
     g_dagu_audio_vol_db = -12;
     g_dagu_audio_muted = 0;
@@ -78,7 +80,7 @@ dagu_audio_service_start(int live, int rot_deg, char *row_out, size_t row_cap)
         if (row_out && row_cap) {
             snprintf(
                 row_out, row_cap,
-                "audio=4x-cs35l41 live=0 se3(0x%02x/0x%02x) se1(0x%02x/0x%02x) ipk=0x%02x tdm=48k",
+                "audio=4x-cs35l41 live=0 se3(0x%02x/0x%02x) se1(0x%02x/0x%02x) ipk=0x%02x ioaudio2=none",
                 t[0].i2c_addr, t[1].i2c_addr, t[2].i2c_addr, t[3].i2c_addr, ipk
             );
         }
@@ -96,29 +98,17 @@ dagu_audio_service_start(int live, int rot_deg, char *row_out, size_t row_cap)
         (void)dagu_cs35l41_quad_set_orientation(&ops, &g_dagu_amp_st, arot);
     }
     uint32_t faults = dagu_cs35l41_quad_check_faults(&ops, &g_dagu_amp_st);
-    if (faults) g_dagu_pcm_ring.emergency_muted = 1U;
+    if (faults) g_dagu_audio_muted = 1;
 
     if (row_out && row_cap) {
         snprintf(
             row_out, row_cap,
-            "audio=4x-cs35l41 live=1 clk=%d rc=%d online=%u/4 rot=%u tdm=48k faults=0x%08x",
+            "audio=4x-cs35l41 live=1 clk=%d rc=%d online=%u/4 rot=%u faults=0x%08x ioaudio2=none",
             clk_rc, rc, static_cast<unsigned>(g_dagu_amp_st.online_count),
             static_cast<unsigned>(arot) * 90U, faults
         );
     }
     return rc;
-}
-
-uint32_t
-dagu_audio_service_write_s16(const int16_t *interleaved_lr, uint32_t frames)
-{
-    return dagu_pcm_ring_write_s16(&g_dagu_pcm_ring, interleaved_lr, frames);
-}
-
-uint32_t
-dagu_audio_service_drain_tdm(int32_t *tdm_out_lr, uint32_t frames)
-{
-    return dagu_pcm_ring_drain_tdm(&g_dagu_pcm_ring, tdm_out_lr, frames);
 }
 
 uint32_t
@@ -130,7 +120,7 @@ dagu_audio_service_poll_faults(void)
         audio_amp_wr, audio_amp_rd, audio_amp_rst, audio_delay_ms
     };
     uint32_t f = dagu_cs35l41_quad_check_faults(&ops, &g_dagu_amp_st);
-    if (f) g_dagu_pcm_ring.emergency_muted = 1U;
+    if (f) g_dagu_audio_muted = 1;
     return f;
 }
 

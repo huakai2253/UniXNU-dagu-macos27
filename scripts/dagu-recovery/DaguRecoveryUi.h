@@ -82,7 +82,7 @@ dagu_rec_init(dagu_rec_state_t *st, const dagu_boot_guard_t *guard,
     st->plan_rc = dagu_part_plan_macos(DAGU_USERDATA_FIRST_LBA, measured_last_lba,
                                        DAGU_UFS_LBA_BYTES, 64ULL, &st->plan);
     snprintf(st->status_banner, sizeof(st->status_banner),
-             "USB GADGET READY: 172.16.42.1 | OEM PARTITIONS HARDWARE-LOCKED");
+             "USB GADGET: OFFLINE | OEM PARTITIONS LOCKED");
 
     /* 3x2 grid of TWRP-style touch tiles across 2560x1600 landscape screen */
     const uint32_t tw = 740U, th = 430U, gx = 60U, gy = 60U;
@@ -100,11 +100,13 @@ dagu_rec_init(dagu_rec_state_t *st, const dagu_boot_guard_t *guard,
     st->action1_btn = (dagu_bm_rect_t){ 540U,  1360U, 640U, 120U };
     st->action2_btn = (dagu_bm_rect_t){ 1260U, 1360U, 640U, 120U };
 
-    snprintf(st->log_lines[0], sizeof(st->log_lines[0]), "[0.01] DAGU RECOVERY INIT: SM8250-AC 1600X2560@120HZ");
-    snprintf(st->log_lines[1], sizeof(st->log_lines[1]), "[0.12] OEM PARTITION GUARD: XBL/ABL/PERSIST/MODEM/SUPER LOCKED");
-    snprintf(st->log_lines[2], sizeof(st->log_lines[2]), "[0.24] BOOT GUARD CRC32 OK: ACTIVE=SLOT_%c HEALTHY=%u",
-             st->guard.active_slot == 0U ? 'A' : 'B', (unsigned)st->guard.last_boot_healthy);
-    snprintf(st->log_lines[3], sizeof(st->log_lines[3]), "[0.35] RAMOOPS 0XB0000000: NO PREVIOUS KERNEL PANIC");
+    snprintf(st->log_lines[0], sizeof(st->log_lines[0]), "[INIT] DAGU RECOVERY: SM8250-AC 1600X2560@120HZ");
+    snprintf(st->log_lines[1], sizeof(st->log_lines[1]), "[GUARD] OEM PARTITIONS LOCKED (XBL/ABL/PERSIST/MODEM/SUPER)");
+    snprintf(st->log_lines[2], sizeof(st->log_lines[2]), "[BOOT] ACTIVE=SLOT_%c HEALTHY=%u ATTEMPTS=%u",
+             st->guard.active_slot == 0U ? 'A' : 'B',
+             (unsigned)st->guard.last_boot_healthy,
+             (unsigned)st->guard.boot_attempts);
+    snprintf(st->log_lines[3], sizeof(st->log_lines[3]), "[PSTORE] NOT PROBED YET");
     st->log_count = 4U;
     st->dirty = 1U;
 }
@@ -149,8 +151,8 @@ dagu_rec_handle_touch(dagu_rec_state_t *st, uint32_t lx, uint32_t ly)
         }
     } else if (st->screen == DAGU_REC_SCREEN_UPDATE) {
         if (dagu_bm_rect_contains(&st->action1_btn, lx, ly)) {
-            st->update_pct = 100U;
-            snprintf(st->status_banner, sizeof(st->status_banner), "UPDATE VERIFIED & STAGED TO INACTIVE SLOT");
+            st->update_pct = 0U;
+            snprintf(st->status_banner, sizeof(st->status_banner), "VERIFYING & STAGING UPDATE...");
             st->dirty = 1U;
             return DAGU_REC_CMD_APPLY_UPDATE;
         }

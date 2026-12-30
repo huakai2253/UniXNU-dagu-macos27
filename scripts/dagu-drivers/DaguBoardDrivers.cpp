@@ -684,7 +684,7 @@ dagu_board_sync_ioregistry_telemetry(void)
         g_dagu_reg_svc->setProperty("DaguBatteryCurrentMa", static_cast<uint64_t>(static_cast<int64_t>(bp->current_ma)), 64U);
         g_dagu_reg_svc->setProperty("DaguBatteryCharging", static_cast<uint64_t>(bp->is_charging), 32U);
     }
-    if (temp_mc != g_dagu_reg_last_temp_mc || pressure != g_dagu_reg_last_pressure) {
+    if (temp_mc > -200000 && (temp_mc != g_dagu_reg_last_temp_mc || pressure != g_dagu_reg_last_pressure)) {
         g_dagu_reg_last_temp_mc = temp_mc;
         g_dagu_reg_last_pressure = pressure;
         /* Sign-extend temp_mc to 64-bit OSNumber so negative temperatures serialize cleanly to CFNumber */

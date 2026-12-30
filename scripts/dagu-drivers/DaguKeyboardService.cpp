@@ -38,6 +38,8 @@ static dagu_nanosic_stats_t g_kbd_stats = {};
 static dagu_kbd_hid_sink_t  g_kbd_sink = nullptr;
 static void                *g_kbd_sink_ctx = nullptr;
 static uint8_t              g_last_lid_closed = 0U;
+static uint32_t             g_kbd_dropped_no_sink = 0U;
+static uint32_t             g_kbd_delivered_this_poll = 0U;
 
 void
 dagu_kbd_set_hid_sink(dagu_kbd_hid_sink_t sink, void *ctx)
@@ -50,38 +52,65 @@ static void
 kbd_on_keyboard(void *, const uint8_t report[NANOSIC_LEN_KEYBOARD])
 {
     dagu_sched_notify_input(dagu_board_now_us());
-    if (g_kbd_sink) (void)g_kbd_sink(g_kbd_sink_ctx, NANOSIC_PKT_KEYBOARD, report, NANOSIC_LEN_KEYBOARD);
+    if (g_kbd_sink) {
+        if (g_kbd_sink(g_kbd_sink_ctx, NANOSIC_PKT_KEYBOARD, report, NANOSIC_LEN_KEYBOARD) == 0) {
+            g_kbd_delivered_this_poll++;
+        }
+    } else {
+        g_kbd_dropped_no_sink++;
+    }
 }
 
 static void
 kbd_on_consumer(void *, uint16_t usage_id, const uint8_t report[NANOSIC_LEN_CONSUMER])
 {
+    int local_handled = 0;
     if (usage_id == HID_CONSUMER_BRIGHTNESS_UP) {
-        (void)dagu_backlight_step_percent(+10);
+        (void)dagu_backlight_step_percent(+10); local_handled = 1;
     } else if (usage_id == HID_CONSUMER_BRIGHTNESS_DOWN) {
-        (void)dagu_backlight_step_percent(-10);
+        (void)dagu_backlight_step_percent(-10); local_handled = 1;
     } else if (usage_id == HID_CONSUMER_VOL_UP) {
-        (void)dagu_audio_adjust_volume_db(+3);
+        (void)dagu_audio_adjust_volume_db(+3); local_handled = 1;
     } else if (usage_id == HID_CONSUMER_VOL_DOWN) {
-        (void)dagu_audio_adjust_volume_db(-3);
+        (void)dagu_audio_adjust_volume_db(-3); local_handled = 1;
     } else if (usage_id == HID_CONSUMER_MUTE) {
-        (void)dagu_audio_toggle_mute();
+        (void)dagu_audio_toggle_mute(); local_handled = 1;
     }
-    if (g_kbd_sink) (void)g_kbd_sink(g_kbd_sink_ctx, NANOSIC_PKT_CONSUMER, report, NANOSIC_LEN_CONSUMER);
+    if (g_kbd_sink) {
+        if (g_kbd_sink(g_kbd_sink_ctx, NANOSIC_PKT_CONSUMER, report, NANOSIC_LEN_CONSUMER) == 0) {
+            g_kbd_delivered_this_poll++;
+        }
+    } else if (local_handled) {
+        g_kbd_delivered_this_poll++;
+    } else {
+        g_kbd_dropped_no_sink++;
+    }
 }
 
 static void
 kbd_on_mouse(void *, const uint8_t report[NANOSIC_LEN_MOUSE])
 {
     dagu_sched_notify_input(dagu_board_now_us());
-    if (g_kbd_sink) (void)g_kbd_sink(g_kbd_sink_ctx, NANOSIC_PKT_MOUSE, report, NANOSIC_LEN_MOUSE);
+    if (g_kbd_sink) {
+        if (g_kbd_sink(g_kbd_sink_ctx, NANOSIC_PKT_MOUSE, report, NANOSIC_LEN_MOUSE) == 0) {
+            g_kbd_delivered_this_poll++;
+        }
+    } else {
+        g_kbd_dropped_no_sink++;
+    }
 }
 
 static void
 kbd_on_touchpad(void *, const uint8_t report[NANOSIC_LEN_TOUCHPAD])
 {
     dagu_sched_notify_input(dagu_board_now_us());
-    if (g_kbd_sink) (void)g_kbd_sink(g_kbd_sink_ctx, NANOSIC_PKT_TOUCHPAD, report, NANOSIC_LEN_TOUCHPAD);
+    if (g_kbd_sink) {
+        if (g_kbd_sink(g_kbd_sink_ctx, NANOSIC_PKT_TOUCHPAD, report, NANOSIC_LEN_TOUCHPAD) == 0) {
+            g_kbd_delivered_this_poll++;
+        }
+    } else {
+        g_kbd_dropped_no_sink++;
+    }
 }
 
 int
@@ -113,8 +142,14 @@ dagu_kbd_poll_once(int require_irq)
     dagu_nanosic_callbacks_t cb = {
         nullptr, kbd_on_keyboard, kbd_on_consumer, kbd_on_mouse, kbd_on_touchpad, nullptr
     };
-    return dagu_nanosic_parse_frame(frame, sizeof(frame), &cb, &g_kbd_stats);
+    g_kbd_delivered_this_poll = 0U;
+    int parsed = dagu_nanosic_parse_frame(frame, sizeof(frame), &cb, &g_kbd_stats);
+    if (parsed < 0) return parsed;
+    if (parsed > 0 && g_kbd_delivered_this_poll == 0U) return -19; /* -ENODEV: no HID sink attached */
+    return static_cast<int>(g_kbd_delivered_this_poll);
 }
+
+uint32_t dagu_kbd_dropped_no_sink(void) { return g_kbd_dropped_no_sink; }
 
 int
 dagu_kbd_service_start(int live, char *row_out, size_t row_cap)

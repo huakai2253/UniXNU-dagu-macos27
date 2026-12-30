@@ -56,7 +56,7 @@
 #define DAGU_GPU_CC_BASE          0x03D90000ULL
 #define DAGU_GPU_CC_SIZE          0x00009000ULL
 #define DAGU_GPU_SMMU_BASE        0x03DA0000ULL
-#define DAGU_GPU_SMMU_SIZE        0x00010000ULL
+#define DAGU_GPU_SMMU_SIZE        0x00020000ULL  /* 128 KiB: 16 global pages + 16 CB pages (ArmSmmu4KProgram >= 0x20000) */
 #define DAGU_GPU_RSCC_BASE        0x03DE0000ULL
 #define DAGU_GPU_RSCC_SIZE        0x00010000ULL
 #define DAGU_GPU_PDC_BASE         0x0B290000ULL

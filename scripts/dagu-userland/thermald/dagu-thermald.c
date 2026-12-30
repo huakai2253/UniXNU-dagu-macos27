@@ -134,8 +134,12 @@ on_service_matched(void *refcon, io_iterator_t iter)
         if (g_svc)      { IOObjectRelease(g_svc);      g_svc = 0;      }
         g_svc = svc;
         if (g_port) {
-            (void)IOServiceAddInterestNotification(g_port, g_svc, kIOGeneralInterest,
-                                                   on_service_interest, NULL, &g_interest);
+            kern_return_t kr = IOServiceAddInterestNotification(g_port, g_svc, kIOGeneralInterest,
+                                                                on_service_interest, NULL, &g_interest);
+            if (kr != KERN_SUCCESS) {
+                fprintf(stderr, "dagu-thermald: IOServiceAddInterestNotification failed (kr=0x%x)\n", (unsigned)kr);
+                g_interest = 0;
+            }
         }
         sync_from_service(g_svc);
     }
@@ -195,18 +199,31 @@ main(int argc, char **argv)
     if (notify_register_check(DAGU_THERMAL_NOTIFY_NAME, &g_notify_token) != NOTIFY_STATUS_OK) {
         return 1;
     }
-    notify_set_state(g_notify_token, (uint64_t)g_state.current_level);
-    notify_post(DAGU_THERMAL_NOTIFY_NAME);
 
     if (once) {
         io_service_t svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceNameMatching(DAGU_IOKIT_SVC_NAME));
-        if (svc) {
-            sync_from_service(svc);
-            IOObjectRelease(svc);
+        if (!svc) {
+            fprintf(stderr, "dagu-thermald: %s service not found in IORegistry\n", DAGU_IOKIT_SVC_NAME);
+            notify_cancel(g_notify_token);
+            return 1;
         }
+        int32_t temp_mc = 0;
+        int ok = (read_temp_from_service(svc, &temp_mc) == 0);
+        if (ok) {
+            int post = 0;
+            dagu_thermal_pressure_t lv = dagu_thermald_eval(&g_state, temp_mc, &post);
+            notify_set_state(g_notify_token, (uint64_t)lv);
+            notify_post(DAGU_THERMAL_NOTIFY_NAME);
+        } else {
+            fprintf(stderr, "dagu-thermald: failed reading %s from %s\n", DAGU_TEMP_PROP_NAME, DAGU_IOKIT_SVC_NAME);
+        }
+        IOObjectRelease(svc);
         notify_cancel(g_notify_token);
-        return 0;
+        return ok ? 0 : 1;
     }
+
+    notify_set_state(g_notify_token, (uint64_t)g_state.current_level);
+    notify_post(DAGU_THERMAL_NOTIFY_NAME);
 
     g_port = IONotificationPortCreate(kIOMainPortDefault);
     if (!g_port) {

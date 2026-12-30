@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause-Patent
-"""Linux-native APFS macOS Data seed (`data.dbr`) builder for UniXNU (Xiaomi Pad 6 / pipa).
+"""Linux-native APFS macOS Data seed (`data.dbr`) builder for UniXNU (Xiaomi Pad 5 Pro 12.4 / dagu).
 
 Creates a clean, apfsck-verified sparse APFS container (`Data` volume) packed into DarwinBoot's
 `DBRDISK1` format without requiring macOS or sudo:
@@ -1458,22 +1458,22 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--overlay-dir", type=Path, default=None,
                     help="Staged macOS Data overlay directory (e.g. out/dagu-rootfs-overlay) to merge into the APFS seed")
     ap.add_argument("--overwrite", action="store_true", help="Allow overwriting an existing output file")
-    ap.add_argument("--apfsprogs-dir", type=Path, default=Path("/run/media/eslam/linux/mac/unixnu-work/apfsprogs"),
+    ap.add_argument("--apfsprogs-dir", type=Path, required=True,
                     help="Directory containing compiled mkapfs/mkapfs and apfsck/apfsck")
-    ap.add_argument("--unixnu-dir", type=Path, default=Path("/run/media/eslam/linux/mac/unixnu-deps/UniXNU"),
+    ap.add_argument("--unixnu-dir", type=Path, required=True,
                     help="Path to UniXNU checkout (for packed_ramdisk.py and runtime.py)")
-    ap.add_argument("--sparse-tmp-dir", type=Path, default=Path("/run/media/eslam/linux/mac/unixnu-work"),
-                    help="ext4 directory supporting sparse files for temporary raw APFS creation")
+    ap.add_argument("--sparse-tmp-dir", type=Path, default=Path(os.environ.get("TMPDIR", "/tmp")),
+                    help="Directory supporting sparse files for temporary raw APFS creation")
     ap.add_argument("--template-from", type=Path, default=None,
                     help="macOS OS APFS image or SHNGROOT userdata-root.img containing /System/Library/Templates/Data")
     ap.add_argument("--template-offset", type=int, default=None,
                     help="Byte offset of OS APFS container inside --template-from (auto-detected for SHNGROOT/NXSB)")
-    ap.add_argument("--apfs-py-dir", type=Path, default=Path("/run/media/eslam/linux/mac/unixnu-deps/hakios-xnu-kernel/tools/apfs"),
-                    help="Directory containing apfs.py reader")
-    ap.add_argument("--liblzfse", type=Path, default=Path("/run/media/eslam/linux/mac/unixnu-linux-toolchain/lib/liblzfse.a"),
-                    help="Path to liblzfse.a for LZVN decmpfs decompression")
-    ap.add_argument("--zig", type=Path, default=Path("/run/media/eslam/Data/unixnu-macos27-rootfs/tools/zig/zig"),
-                    help="Path to zig binary for compiling tiny liblzvn_wrap.so")
+    ap.add_argument("--apfs-py-dir", type=Path, default=None,
+                    help="Directory containing apfs.py reader (required when --template-from is set)")
+    ap.add_argument("--liblzfse", type=Path, default=None,
+                    help="Path to liblzfse.a for LZVN decmpfs decompression (optional)")
+    ap.add_argument("--zig", type=Path, default=None,
+                    help="Path to zig binary for compiling tiny liblzvn_wrap.so (optional)")
     args = ap.parse_args(argv)
 
     out_path = _guard_output_path(args.output)

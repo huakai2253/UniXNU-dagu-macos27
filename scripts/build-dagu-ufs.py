@@ -436,16 +436,10 @@ if ARCH == "arm64e":
         '    return 0;\n'
         '}\n'
         '__attribute__((weak, visibility("hidden"))) int native_verified_block_manifest_sha384(dev_t device, const char *uuid, uint8_t digest[48]) {\n'
-        '    (void)device;\n'
+        '    /* Never fabricate a synthetic SHA-384 digest from UUID ASCII bytes; return 0 until real\n'
+        '     * SHNGROOT/SHNGPOL1 verified-root manifest verification is active. */\n'
+        '    (void)device; (void)uuid;\n'
         '    if (digest) { for (int i = 0; i < 48; ++i) digest[i] = 0; }\n'
-        '    int noverify = 0;\n'
-        '    if (PE_parse_boot_argn("native-ufs-root-noverify", &noverify, sizeof(noverify)) && noverify) {\n'
-        '        if (digest && uuid) {\n'
-        '            size_t len = strlen(uuid);\n'
-        '            for (size_t i = 0; i < 48; ++i) digest[i] = static_cast<uint8_t>(len ? uuid[i % len] : (i + 1));\n'
-        '        }\n'
-        '        return 1;\n'
-        '    }\n'
         '    return 0;\n'
         '}\n'
         '__attribute__((weak, visibility("hidden"))) int native_verified_block_volume_device(const char *uuid, dev_t *device, char *path, size_t size) {\n'
@@ -612,7 +606,6 @@ pmgr_src.write_text(
     '__attribute__((weak, visibility("hidden"))) volatile uint32_t native_legacy_panel_off = 0U;\n'
     '__attribute__((weak, visibility("hidden"))) volatile uint32_t native_external_display_active = 0U;\n'
     '__attribute__((weak, visibility("hidden"))) volatile uint32_t sheng_system_sleeping = 0U;\n'
-    '__attribute__((weak, visibility("hidden"))) bool sheng_sched_has_active_gpu_render(void) { return false; }\n'
     '}\n',
     encoding="utf-8",
 )

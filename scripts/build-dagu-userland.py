@@ -327,6 +327,15 @@ def build_macos_arm64e(overlay_dir: Path, cross_clang: Path | None, sdk: Path | 
         magic, cputype, subtype = struct.unpack_from("<III", hdr, 0)
         if (magic, cputype, subtype & 0xFFFFFF) != (0xFEEDFACF, 0x0100000C, 2):
             raise SystemExit(f"{exe} is not arm64e Mach-O ({magic:#x}, {cputype:#x}, {subtype:#x})")
+        # Mandatory Tier 1 offline SW-PAC rewrite for SM8250-AC (ARMv8.2-A without FEAT_PAuth)
+        rewriter = ROOT / "scripts/rewrite-arm64e-pac.py"
+        rewritten = exe.with_suffix(".swpac")
+        subprocess.run(
+            [sys.executable, str(rewriter), str(exe), "--output", str(rewritten), "--verify", "--stats"],
+            check=True,
+        )
+        rewritten.replace(exe)
+        os.chmod(exe, 0o755)
         if sys.platform == "darwin" and not (cross_clang and cross_clang.is_file()):
             subprocess.run(
                 ["codesign", "--force", "--sign", "-", "--pagesize", "4096", "--identifier", ident, str(exe)],

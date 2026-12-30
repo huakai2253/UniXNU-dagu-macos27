@@ -21,8 +21,6 @@ extern "C" {
 extern const dagu_mmio_ops_t *dagu_board_get_mmio_ops(void);
 
 static dagu_pcie0_link_info_t g_wifi_link = {};
-static dagu_wifi_eth_ring_t   g_wifi_tx_ring = {};
-static dagu_wifi_eth_ring_t   g_wifi_rx_ring = {};
 static dagu_qca_bt_version_t  g_bt_ver = {};
 static dagu_bt_bundle_view_t  g_bt_bundle = {};
 static int                    g_bt_bundle_ready = 0;
@@ -87,14 +85,12 @@ int
 dagu_wifi_service_start(int live, uint64_t amss_dma_phys, uint32_t amss_bytes, char *row_out, size_t row_cap)
 {
     memset(&g_wifi_link, 0, sizeof(g_wifi_link));
-    memset(&g_wifi_tx_ring, 0, sizeof(g_wifi_tx_ring));
-    memset(&g_wifi_rx_ring, 0, sizeof(g_wifi_rx_ring));
 
     if (!live) {
         if (row_out && row_cap) {
             snprintf(
                 row_out, row_cap,
-                "wifi=qca6390 live=0 pcie0=0x%llx bar=0x%llx en=%u vid:did=%04x:%04x rails=%umV/%umV",
+                "wifi=qca6390 live=0 pcie0=0x%llx bar=0x%llx en=%u vid:did=%04x:%04x rails=%umV/%umV mac80211=none",
                 (unsigned long long)DAGU_WIFI_PCIE0_BASE,
                 (unsigned long long)DAGU_WIFI_PCIE0_BAR_BASE,
                 DAGU_WIFI_WLAN_EN_GPIO, QCA6390_PCI_VENDOR_ID, QCA6390_PCI_DEVICE_ID,
@@ -113,7 +109,7 @@ dagu_wifi_service_start(int live, uint64_t amss_dma_phys, uint32_t amss_bytes, c
     if (row_out && row_cap) {
         snprintf(
             row_out, row_cap,
-            "wifi=qca6390 live=1 rc=%d bhi=%d link=Gen%ux%u id=%04x:%04x ee=%u",
+            "wifi=qca6390 live=1 rc=%d bhi=%d link=Gen%ux%u id=%04x:%04x ee=%u mac80211=none",
             rc, bhi_rc,
             static_cast<unsigned>(g_wifi_link.link_gen),
             static_cast<unsigned>(g_wifi_link.link_width),
@@ -123,18 +119,6 @@ dagu_wifi_service_start(int live, uint64_t amss_dma_phys, uint32_t amss_bytes, c
         );
     }
     return (rc == 0 && bhi_rc == 0) ? 0 : (rc != 0 ? rc : bhi_rc);
-}
-
-int
-dagu_wifi_service_tx_frame(const uint8_t *eth_frame, uint16_t len)
-{
-    return dagu_wifi_eth_ring_push(&g_wifi_tx_ring, eth_frame, len);
-}
-
-int
-dagu_wifi_service_rx_pop(uint8_t *out, uint16_t cap, uint16_t *len_out)
-{
-    return dagu_wifi_eth_ring_pop(&g_wifi_rx_ring, out, cap, len_out);
 }
 
 int
@@ -181,6 +165,9 @@ dagu_bt_service_start(int live, const uint8_t *rampatch_tlv, size_t rampatch_len
     }
     if (rc == 0 && eff_nv && eff_nv_len) {
         rc = dagu_qca_bt_download_tlv(&ops, eff_nv, eff_nv_len, &nvm_chunks);
+    }
+    if (rc == 0 && (rp_chunks > 0U || nvm_chunks > 0U)) {
+        rc = dagu_qca_bt_send_hci_reset(&ops);
     }
     if (row_out && row_cap) {
         snprintf(

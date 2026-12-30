@@ -155,8 +155,10 @@ static int                         g_dagu_gpu_hw_live = 0;
 static int                         g_dagu_cpu_hw_live = 0;
 static int                         g_dagu_gmu_hfi_online = 0;
 static int                         g_dagu_turnip_active = 0;
+static uint64_t                    g_dagu_turnip_last_tick_us = 0ULL;
 static volatile uint32_t           g_dagu_gpu_irq_armed = 0U;
-static int32_t                     g_dagu_last_temp_mc = 45000;
+#define DAGU_TEMP_INVALID          (-273150)
+static int32_t                     g_dagu_last_temp_mc = DAGU_TEMP_INVALID;
 static uint32_t                    g_dagu_hw_gpu_votes = 0U;
 static uint32_t                    g_dagu_hw_cpu_writes = 0U;
 static volatile uint32_t           g_dagu_sched_lock = 0U;
@@ -271,7 +273,8 @@ dagu_sched_init_all(void)
     dagu_epss_lut_cache_init(&g_dagu_epss_cache);
     g_dagu_hw_gpu_votes = 0U;
     g_dagu_hw_cpu_writes = 0U;
-    g_dagu_last_temp_mc = 45000;
+    g_dagu_last_temp_mc = DAGU_TEMP_INVALID;
+    g_dagu_turnip_last_tick_us = 0ULL;
 }
 
 void
@@ -341,27 +344,38 @@ dagu_sched_set_hw_live(int gpu_live, int cpu_live)
     g_dagu_cpu_hw_live = cpu_live ? 1 : 0;
 }
 
-/* Real GMU HFI GX performance vote — zero scratch-register fallback. */
-static void
+/* Real GMU HFI GX performance vote — zero scratch-register fallback, returns 0 ONLY on real HFI success. */
+static int
 dagu_gpu_actuate_perf_level(uint8_t perf_index)
 {
-    if (!g_dagu_gpu_hw_live || !g_dagu_gmu_hfi_online || &A650GmuPowerGx == nullptr) return;
+    if (!g_dagu_gpu_hw_live || !g_dagu_gmu_hfi_online || &A650GmuPowerGx == nullptr) return -19;
     DaguA650GmuGxResult gx = {};
-    if (A650GmuPowerGx(&g_dagu_gmu_dev, perf_index, &gx) == 0) {
+    int rc = A650GmuPowerGx(&g_dagu_gmu_dev, perf_index, &gx);
+    if (rc == 0) {
         g_dagu_hw_gpu_votes++;
     }
+    return rc;
 }
 
-/* Real Adreno 650 NEW OOB GX collapse: GMU_HOST2GMU_INTR_SET (0x5194*4, bit 31 = OOB_GPU_SET_CLEAR_NEW). */
-static void
+/* Real Adreno 650 NEW OOB GX collapse: GMU_HOST2GMU_INTR_SET (0x5194*4, bit 31 = OOB_GPU_SET_CLEAR_NEW),
+ * then verify GMU_SPTPRAC_PWR_CLK_STATUS (0x50d0*4, matching A650Gmu.c:323) acknowledges collapse. */
+static int
 dagu_gpu_actuate_gx_collapse(void)
 {
-    if (!g_dagu_gpu_hw_live || !g_dagu_gmu_hfi_online) return;
+    if (!g_dagu_gpu_hw_live || !g_dagu_gmu_hfi_online) return -19;
     const dagu_mmio_ops_t *mmio = dagu_board_get_mmio_ops();
-    if (mmio && mmio->write32) {
-        mmio->write32(mmio->ctx, DAGU_GPU_GMU_BASE + (0x5194U * 4ULL), (1U << 31));
-        g_dagu_hw_gpu_votes++;
+    if (!mmio || !mmio->write32 || !mmio->read32) return -19;
+    mmio->write32(mmio->ctx, DAGU_GPU_GMU_BASE + (0x5194U * 4ULL), (1U << 31));
+    for (uint32_t i = 0; i < 100U; i++) {
+        uint32_t st = mmio->read32(mmio->ctx, DAGU_GPU_GMU_BASE + (0x50d0U * 4ULL));
+        if ((st & ((1U << 2) | (1U << 0))) != 0U || st == 0U) {
+            g_dagu_hw_gpu_votes++;
+            return 0;
+        }
+        if (mmio->delay_us) mmio->delay_us(mmio->ctx, 50U);
     }
+    IOLog("DaguGpuProbe: GX collapse OOB ACK timed out\n");
+    return -110;
 }
 
 void
@@ -378,10 +392,11 @@ dagu_sched_notify_input(uint64_t now_us)
     }
     dagu_sched_lock_release();
     if (actuate_level != 0U) {
-        dagu_gpu_actuate_perf_level(actuate_level);
+        (void)dagu_gpu_actuate_perf_level(actuate_level);
     }
 }
 
+/* Returns real SM8250 TSENS temperature in millicelsius, or DAGU_TEMP_INVALID (-273150) if unread/failed. */
 int32_t
 dagu_sched_read_die_temp_mc(void)
 {
@@ -389,7 +404,9 @@ dagu_sched_read_die_temp_mc(void)
         int32_t t = 0;
         if (dagu_tsens_read_max_temp_mc(dagu_board_get_mmio_ops(), &t) == 0) {
             g_dagu_last_temp_mc = t;
+            return t;
         }
+        g_dagu_last_temp_mc = DAGU_TEMP_INVALID;
     }
     return g_dagu_last_temp_mc;
 }
@@ -413,14 +430,33 @@ dagu_gpu_dvfs_update(uint64_t now_us, uint32_t busy_us, uint32_t window_us,
     uint32_t mhz = g_dagu_gpu_dvfs.current_freq_mhz;
     dagu_sched_lock_release();
     if (do_collapse) {
-        dagu_gpu_actuate_gx_collapse();
+        if (dagu_gpu_actuate_gx_collapse() != 0) {
+            dagu_sched_lock_acquire();
+            g_dagu_gpu_dvfs.gx_collapsed = 0U;
+            dagu_sched_lock_release();
+        }
     } else if (actuate_level != 0U) {
-        dagu_gpu_actuate_perf_level(actuate_level);
+        if (dagu_gpu_actuate_perf_level(actuate_level) != 0 && prev_gx) {
+            dagu_sched_lock_acquire();
+            g_dagu_gpu_dvfs.gx_collapsed = 1U;
+            dagu_sched_lock_release();
+        }
     }
+    /* TurnipMetalCore GpuDevice::tick() / GpuScheduler::tick() are designed for 1 Hz (IdleTicks=2 = 2s). */
     if (g_dagu_turnip_active && &DaguTurnipA650Tick != nullptr) {
-        DaguTurnipA650Tick();
+        if (g_dagu_turnip_last_tick_us == 0ULL || now_us < g_dagu_turnip_last_tick_us ||
+            (now_us - g_dagu_turnip_last_tick_us) >= 1000000ULL) {
+            g_dagu_turnip_last_tick_us = now_us;
+            DaguTurnipA650Tick();
+        }
     }
     return mhz;
+}
+
+bool
+sheng_sched_has_active_gpu_render(void)
+{
+    return (g_dagu_turnip_active != 0) && (g_dagu_gpu_dvfs.gx_collapsed == 0U);
 }
 
 void
@@ -513,12 +549,16 @@ dagu_gpu_get_tune_result(void)
     return &g_dagu_gpu_tune;
 }
 
-/* ---- TurnipMetalCore GpuPower hooks ---- */
+/* ---- TurnipMetalCore GpuPower hooks (strict: never mask A650GmuPowerGx failure) ---- */
 static dagu_ioreturn_t
 dagu_turnip_power_acquire(void *)
 {
     if (g_dagu_gpu_dvfs.gx_collapsed) {
-        dagu_gpu_actuate_perf_level(g_dagu_gpu_dvfs.perf_index ? g_dagu_gpu_dvfs.perf_index : 4U);
+        int rc = dagu_gpu_actuate_perf_level(g_dagu_gpu_dvfs.perf_index ? g_dagu_gpu_dvfs.perf_index : 4U);
+        if (rc != 0) {
+            IOLog("DaguGpuProbe: GX wake failed (rc=%d); refusing unpowered GPU access\n", rc);
+            return -536870208; /* kIOReturnNotReady */
+        }
         g_dagu_gpu_dvfs.gx_collapsed = 0U;
     }
     return 0;
@@ -540,8 +580,9 @@ static void
 dagu_turnip_power_placed(void *)
 {
     if (g_dagu_gpu_dvfs.gx_collapsed) {
-        dagu_gpu_actuate_perf_level(g_dagu_gpu_dvfs.perf_index ? g_dagu_gpu_dvfs.perf_index : 4U);
-        g_dagu_gpu_dvfs.gx_collapsed = 0U;
+        if (dagu_gpu_actuate_perf_level(g_dagu_gpu_dvfs.perf_index ? g_dagu_gpu_dvfs.perf_index : 4U) == 0) {
+            g_dagu_gpu_dvfs.gx_collapsed = 0U;
+        }
     }
 }
 
@@ -667,7 +708,10 @@ dagu_gpu_cb_power_gx(void *vctx, uint8_t perf_index)
     if (A650GmuPowerGx(&g_dagu_gmu_dev, perf_index, &gx) != 0) return -4;
 
     /* Activate SM8250 LLCC GPU (SCID 12) + GPUHTW (SCID 11) slices and program A650 UBWC 4.0 HBB=16 */
-    (void)dagu_gpu_tune_llcc_and_ubwc(c->mmio, &g_dagu_gpu_tune);
+    int tune_rc = dagu_gpu_tune_llcc_and_ubwc(c->mmio, &g_dagu_gpu_tune);
+    if (tune_rc != 0) {
+        IOLog("DaguGpuProbe: SM8250 LLCC/UBWC4 tuning returned rc=%d\n", tune_rc);
+    }
     c->gx_powered = 1U;
     return 0;
 }

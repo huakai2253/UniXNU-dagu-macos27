@@ -72,23 +72,6 @@ extern "C" {
 #define GENI_UART_OP_START_TX       1U
 #define GENI_UART_OP_START_READ     1U
 
-/* ---- 802.3 Ethernet Ring for IONetworkInterface bridge ---- */
-#define DAGU_WIFI_ETH_SLOTS         8U
-#define DAGU_WIFI_ETH_MTU           1518U
-
-typedef struct dagu_wifi_eth_frame {
-    uint16_t len;
-    uint8_t  data[DAGU_WIFI_ETH_MTU];
-} dagu_wifi_eth_frame_t;
-
-typedef struct dagu_wifi_eth_ring {
-    uint32_t              wr;
-    uint32_t              rd;
-    uint64_t              packets;
-    uint64_t              bytes;
-    dagu_wifi_eth_frame_t frames[DAGU_WIFI_ETH_SLOTS];
-} dagu_wifi_eth_ring_t;
-
 typedef struct dagu_pcie0_link_info {
     uint8_t  link_up;
     uint8_t  link_gen;
@@ -191,33 +174,6 @@ dagu_qca_bhi_boot_amss(const dagu_mmio_ops_t *mmio, uint64_t amss_dma_phys, uint
         if (mmio->delay_us) mmio->delay_us(mmio->ctx, 500U);
     }
     return -2;
-}
-
-/* Push / pop 802.3 Ethernet frames for IONetworkInterface bridge */
-static inline int
-dagu_wifi_eth_ring_push(dagu_wifi_eth_ring_t *r, const uint8_t *frame, uint16_t len)
-{
-    if (!r || !frame || len < 14U || len > DAGU_WIFI_ETH_MTU) return -1;
-    if ((r->wr - r->rd) >= DAGU_WIFI_ETH_SLOTS) return -2;
-    dagu_wifi_eth_frame_t *s = &r->frames[r->wr & (DAGU_WIFI_ETH_SLOTS - 1U)];
-    s->len = len;
-    memcpy(s->data, frame, len);
-    r->wr++;
-    r->packets++;
-    r->bytes += len;
-    return 0;
-}
-
-static inline int
-dagu_wifi_eth_ring_pop(dagu_wifi_eth_ring_t *r, uint8_t *out, uint16_t cap, uint16_t *len_out)
-{
-    if (!r || !out || !len_out || (r->wr - r->rd) == 0U) return -1;
-    dagu_wifi_eth_frame_t *s = &r->frames[r->rd & (DAGU_WIFI_ETH_SLOTS - 1U)];
-    if (s->len > cap) return -2;
-    memcpy(out, s->data, s->len);
-    *len_out = s->len;
-    r->rd++;
-    return 0;
 }
 
 /* ---- GENI SE5 4-wire UART (0x00994000) driver for QCA6390 Bluetooth 5.2 ---- */
