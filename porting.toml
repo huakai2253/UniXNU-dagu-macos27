@@ -80,6 +80,7 @@ findings = [
   "Historical device evidence (2026-12-11/12): Mu-Silicium firmware -> DarwinBoot -> XNU handoff booted via fastboot boot on the unit's 1600x2560 GOP panel (base 0x9C000000, stride 6400) for the legacy iPadOS 17 baseline.",
   "xbl.elf identifies as BOOT.XF.3.2-00304-SM8250-2 (UEFI FD 0x9FC00000+0x300000, Stack 0x9FF90000+0x40000, Display Reserved 0x9C000000+0x2400000 [cont_splash 0x2300000 + dfps_data 0x100000], DXE Heap 2 0x93200000+0x5700000).",
   "Stock ABL rejects from-scratch mkbootimg v2/v3 headers; one-shot fastboot boot or stock boot_a repack is required.",
+  "board.toml payload title and runtime build updated to macOS 27.3.1 (26C91); Mu-Silicium UEFI + DarwinBoot handoff layout unchanged.",
 ]
 completion = [
   "Local open-source Mu-Silicium UEFI + DaguBootMenuApp.efi builds cleanly and hands off GOP 1600x2560 to DarwinBoot.",
@@ -154,6 +155,7 @@ findings = [
   "2026-12-10: target unit measured as 8 GB SKU; 6/12 GB units must re-measure.",
   "2026-12-12: DarwinBoot 256 MB early kernel window budget confirmed; early io_map() must stay within dynamic L3 budget.",
   "dts/dagu.dts and board.toml align 8 GB RAM tuning (dram_size=0x200000000, kern.maxvnodes=32768, dagu-gpu-pool=192, payload size_mib=256) with stale placeholder comments removed.",
+  "macOS 27.3.1 (26C91) keeps the measured 8 GB DRAM contract while adding 4 KiB COMPRESSOR_FREE_RESERVED_LIMIT=512 parity and Inner Shareable normal memory/table walks.",
 ]
 completion = [
   "ADT DRAM range matches the measured SKU and all reserved holes at handoff are accounted for.",
@@ -179,7 +181,7 @@ inputs = [
   "dagu OS2.0.9.0 fastboot ROM rawprogram0.xml: LUN0 userdata start_sector = 2686976 (0x290000), lba_bytes = 4096; LUN4 sde holds OEM boot chain.",
 ]
 configuration = [
-  "SM8250 UFS 3.1 (scripts/dagu-ufs/NativeUfs.cpp) + VerifiedRoot + RamBlock + VirtioMmioBlock are selected for macos-27.3-26C5035r.",
+  "SM8250 UFS 3.1 (scripts/dagu-ufs/NativeUfs.cpp) + VerifiedRoot + RamBlock + VirtioMmioBlock are selected for macos-27.3.1-26C91.",
   "board.toml [userdata] sets first_lba = 0x290000 and lba_bytes = 4096 (last_lba remains TODO until on-device sgdisk -p probe).",
   "scripts/dagu-recovery/DaguPartitionGuard.h hard-locks 21+ OEM partitions and rejects any layout plan if userdata last_lba == 0.",
 ]
@@ -191,6 +193,7 @@ findings = [
   "NativeUfs.cpp hardened against unsigned underflow in native_ufs_log_open(), non-4096-dividing GPT entry sizes in native_ufs_part_find(), and empty/invalid manifest in startRootUnverified() (now populating gStoreGeometry directly).",
   "build-dagu-ufs.py fixes boot_log_export_put stub to return -1, removes fake avenrun stub (replaced by real XNU averunnable), adds drift guards on all source anchors, and build-verified-root-key.py rejects --pin without --key.",
   "DaguPartitionGuard.h 8 MiB-aligned macOS partition planner and OEM partition firewall pass ASan/UBSan self-tests.",
+  "macOS 27.3.1 (26C91) APFS volume UUIDs (OS F0E48403-5DA1-4FCB-9A47-9ECA8B7D9D5A, SystemOS 5D539B86-239C-47DB-AF3B-814AC7D54482, AppOS 8954AB8F-1EC7-4520-B41C-D1739B3E5597) verified directly from Apple CDN APSB superblocks and synced with board.toml.",
 ]
 completion = [
   "UFS 3.1 mounts macOS APFS root/data volumes within measured userdata bounds without touching OEM partitions.",
@@ -363,7 +366,7 @@ procedure = [
   "Leave this area as not-applicable unless a different dagu SKU with a modem is explicitly targeted later.",
 ]
 findings = [
-  "enuma is the 5G cousin in the same tablet family and is not this board. Cellular work belongs on enuma, not on this Wi-Fi dagu port (README.md and board.toml aligned after full 190-file audit).",
+  "enuma is the 5G cousin in the same tablet family and is not this board. Cellular work belongs on enuma, not on this Wi-Fi dagu port (README.md and board.toml remain Wi-Fi-only across the macOS 27.3.1 26C91 upgrade).",
 ]
 completion = [
   "The record continues to mark cellular as outside the scope of the Wi-Fi model.",
@@ -503,6 +506,7 @@ procedure = [
 findings = [
   "BootProgress.c masks DAIF.I around TTBR0_EL1 borrow and holds gBusy across queue/view-fail updates; build-dagu-boot-progress.py converted to LF and strips -MD/-MP.",
   "verify-all.sh broadens FP/NEON disassembly regex and checks .init_array; check-dagu.py verifies LF across all shell/build scripts, rglob('*.py'), and nested uefi-dagu OEM blobs; dagu-device-toolkit.py never fabricates DRAM on missing /proc/meminfo and removes invalid pulled blobs; setup-wsl2-e-drive.bat and install-wsl2-e-drive.ps1 fix empty-arg UAC crash, .wslconfig.bak preservation, and atomic rootfs download.",
+  "verify-all.sh and check-dagu.py now enforce 44 checks including 26C91 OS profile <-> pins/apple-26C91.lock.toml <-> board.toml parity and scripts/fetch-macos-ipsw-members.py --self-test.",
 ]
 completion = [
   "Every claimed milestone has a reproducible verification command, clear host-vs-device boundary, and passing automated check.",
