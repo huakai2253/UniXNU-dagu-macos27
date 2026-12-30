@@ -126,8 +126,12 @@ jobs:
 
       - name: tools
         run: |
-          brew install dtc llvm lld cmake meson mtools ninja bison pkgconf blacktop/tap/ipsw unifdef zstd openssl@3
-          python3 -m pip install --break-system-packages mako pyyaml
+          brew install dtc llvm lld cmake meson glslang mtools ninja bison pkgconf blacktop/tap/ipsw unifdef zstd openssl@3
+          python3 -m pip install --break-system-packages mako pyyaml packaging
+          MESON_PY="$(head -n 1 "$(command -v meson)" | sed 's/^#!//')"
+          if [ -x "$MESON_PY" ] && [ "$MESON_PY" != "$(command -v python3)" ]; then
+            "$MESON_PY" -m pip install --break-system-packages mako pyyaml packaging || true
+          fi
           LLVM_PREFIX="$(brew --prefix llvm)"
           LLD_PREFIX="$(brew --prefix lld)"
           BISON_PREFIX="$(brew --prefix bison)"
@@ -142,7 +146,7 @@ jobs:
           echo "CLANG_BIN=$TOOLCHAIN_DIR/" >> "$GITHUB_ENV"
 
           ok=1
-          for t in clang xcodebuild make git ninja cmake meson dtc fdtget fdtput aea compression_tool \
+          for t in clang xcodebuild make git ninja cmake meson glslangValidator dtc fdtget fdtput aea compression_tool \
                    mformat mcopy ipsw unifdef zstd; do
             command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
           done

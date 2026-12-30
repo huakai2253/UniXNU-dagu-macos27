@@ -544,7 +544,7 @@ def build_native_macos(args: argparse.Namespace) -> None:
             "pkg-config = '/usr/bin/false'\n"
             "[host_machine]\n"
             "system = 'darwin'\ncpu_family = 'aarch64'\ncpu = 'arm64'\nendian = 'little'\n"
-            "[properties]\nneeds_exe_wrapper = false\n"
+            "[properties]\nneeds_exe_wrapper = true\n"
             "[built-in options]\n"
             + "".join(f"{k}_args = {flags!r}\n{k}_link_args = {flags!r}\n" for k in ("c", "cpp", "objc")),
             encoding="utf-8",
@@ -553,22 +553,34 @@ def build_native_macos(args: argparse.Namespace) -> None:
 
     mb.darwin_cross = macos_cross_file
 
-    nm_bin = shutil.which("llvm-nm") or output_of(["xcrun", "-f", "nm"])
-    orig_output_of = mb.output_of
+    # Resolve real llvm-nm (Apple /usr/bin/nm rejects GNU --defined-only --format=posix)
+    nm_candidates: list[Path] = []
+    if os.environ.get("CLANG_BIN"):
+        nm_candidates.append(Path(os.environ["CLANG_BIN"]) / "llvm-nm")
+    if shutil.which("llvm-nm"):
+        nm_candidates.append(Path(shutil.which("llvm-nm")))
+    brew_bin = shutil.which("brew")
+    if brew_bin:
+        try:
+            llvm_pfx = output_of([brew_bin, "--prefix", "llvm"])
+            nm_candidates.append(Path(llvm_pfx) / "bin/llvm-nm")
+        except subprocess.CalledProcessError:
+            pass
+    nm_bin = next((str(p) for p in nm_candidates if p.is_file()), None)
+    if not nm_bin:
+        raise SystemExit("build-dagu-turnip-metal: llvm-nm not found (install Homebrew llvm or set CLANG_BIN)")
 
-    def patched_output_of(*a, **kw):
-        a_list = [nm_bin if str(x).endswith("llvm-nm") else x for x in a]
-        a_list = [ar_bin if str(x).endswith("llvm-ar") else x for x in a_list]
-        return orig_output_of(*a_list, **kw)
+    # On macOS (Darwin Mach-O), BOTH host and arm64e builds have leading '_' symbol prefixes
+    # and require llvm-nm for --defined-only --format=posix.
+    orig_build_init = mb.Build.__init__
 
-    mb.output_of = patched_output_of
-    orig_run = mb.run
+    def macos_build_init(self, tree, directory, options, cross=None, jobs="6"):
+        orig_build_init(self, tree, directory, options, cross=cross, jobs=jobs)
+        self.nm = nm_bin
+        self.ar = ar_bin
+        self.prefix = "_"
 
-    def patched_run(*a, **kw):
-        a_list = [ar_bin if str(x).endswith("llvm-ar") else x for x in a]
-        return orig_run(*a_list, **kw)
-
-    mb.run = patched_run
+    mb.Build.__init__ = macos_build_init
 
     # Build Host compiler + A650 builtin_shaders.h + arm64e libturnip.a + arm64e libadreno.a
     backend_out = work / "backend"
@@ -598,10 +610,12 @@ def build_native_macos(args: argparse.Namespace) -> None:
     run([
         "cmake", "-G", "Ninja", "-S", llvm_src / "llvm", "-B", llvm_arm64e,
         "-DCMAKE_SYSTEM_NAME=Darwin", "-DCMAKE_SYSTEM_PROCESSOR=arm64",
+        "-DCMAKE_OSX_ARCHITECTURES=arm64e",
+        f"-DCMAKE_OSX_DEPLOYMENT_TARGET={DEPLOYMENT}",
         f"-DCMAKE_OSX_SYSROOT={sdk}", "-DCMAKE_BUILD_TYPE=MinSizeRel",
         f"-DCMAKE_C_COMPILER={clang}", f"-DCMAKE_CXX_COMPILER={clangxx}",
         f"-DCMAKE_ASM_COMPILER={clang}", f"-DCMAKE_AR={ar_bin}", f"-DCMAKE_RANLIB={ranlib_bin}",
-        f"-DCMAKE_C_FLAGS={shlex.join(target_flags)}", f"-DCMAKE_CXX_FLAGS={shlex.join(target_flags)}",
+        "-DCMAKE_C_FLAGS=-fstack-protector-strong", "-DCMAKE_CXX_FLAGS=-fstack-protector-strong",
         "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY",
         f"-DLLVM_TABLEGEN={llvm_tblgen}",
         "-DLLVM_HOST_TRIPLE=arm64e-apple-darwin25",
