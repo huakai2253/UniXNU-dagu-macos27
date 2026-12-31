@@ -228,7 +228,7 @@ procedure = [
 ]
 findings = [
   "DaguBacklightKtz8866.h UEFI handover now checks KTZ8866_BL_EN_MASTER (bit 6) rather than any non-zero channel bit; dual KTZ8866 register programming and zero-ctor AArch64 compilation pass host verification.",
-  "CONFIG_XNU_NATIVE_LEGACY_DISPLAY stays unset in standalone CI until QEMU IOMobileGraphicsFamily ABI reference files are staged; native_gop_handoff_* weak stubs return kIOReturnUnsupported/nullptr until linked.",
+  "CONFIG_XNU_NATIVE_LEGACY_DISPLAY stays unset in standalone CI until QEMU IOMobileGraphicsFamily ABI reference files are staged; DaguBoardHardware.h display GOP/panel contract remains unchanged after the GPU SMMU window update.",
 ]
 completion = [
   "macOS WindowServer presents natively at 1600x2560 @ 120 Hz with working dual KTZ8866 brightness control.",
@@ -435,7 +435,7 @@ procedure = [
 ]
 findings = [
   "DaguUsbC.h now halts xHCI (RUN=0 -> wait USBSTS.HCH==1) before asserting HCRST per xHCI Spec §5.4.1.1; dagu-thermald reads signed 64-bit DaguDieTempMilliC and backs off on notification failure instead of tight KeepAlive respawns.",
-  "Removed fake no-op native_pm_power_source_update weak stub from DaguPowerService.cpp; DaguBoardRegistryService publishes live dual-cell battery telemetry (DaguBatterySocPct/VoltageMv/CurrentMa/Charging) and skips invalid TSENS sentinels; dagu-thermald --once fails non-zero when DaguBoardDrivers or DaguDieTempMilliC is unavailable and logs IOServiceAddInterestNotification errors.",
+  "Removed fake no-op native_pm_power_source_update weak stub from DaguPowerService.cpp; DaguBoardRegistryService publishes live dual-cell battery telemetry (DaguBatterySocPct/VoltageMv/CurrentMa/Charging) and skips invalid TSENS sentinels; dagu-thermald defines DAGU_TEMP_PROP_NAME, initializes temp_mc=0, fails non-zero in --once when DaguBoardDrivers or DaguDieTempMilliC is unavailable, and logs IOServiceAddInterestNotification errors.",
 ]
 completion = [
   "macOS reports accurate dual-cell battery percentage/charging state and USB-C devices/DP output enumerate cleanly.",

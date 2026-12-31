@@ -26,6 +26,7 @@
 
 #define DAGU_THERMAL_NOTIFY_NAME "com.apple.system.thermalpressurelevel"
 #define DAGU_IOKIT_SVC_NAME      "DaguBoardDrivers"
+#define DAGU_TEMP_PROP_NAME      "DaguDieTempMilliC"
 #define DAGU_THERMAL_HYST_MC     3000 /* 3.0 C hysteresis before stepping pressure level down */
 
 typedef struct dagu_thermald_state {
@@ -102,7 +103,7 @@ read_temp_from_service(io_service_t svc, int32_t *out_mc)
 static void
 sync_from_service(io_service_t svc)
 {
-    int32_t temp_mc = 45000;
+    int32_t temp_mc = 0;
     if (read_temp_from_service(svc, &temp_mc) != 0) return;
     int post = 0;
     dagu_thermal_pressure_t lv = dagu_thermald_eval(&g_state, temp_mc, &post);
