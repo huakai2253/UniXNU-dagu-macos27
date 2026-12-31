@@ -1,0 +1,25 @@
+{
+ "inputs": {
+  "kernelcache_sha256": "0c825660283362c6cfaf03a042f4d3e819d1c83d75b9d8fef980db0965157b87",
+  "entry": "com.apple.kernel"
+ },
+ "sites": [
+  {
+   "site": "0xfffffe00081d8820",
+   "native_symbol": "_unixnu_kernel_stack_shift",
+   "evidence": "macOS 27.3.1 (26C91) AppleMobileFileIntegrity's sole GOT slot for PAGE_SHIFT_CONST (read by _CEElementIterate in CoreEntitlements DER stack room check sp & ((1 << *slot) - 1) < 0x80). Bound to _unixnu_kernel_stack_shift from patches/xnu-12377/10-kernel-stack-shift.patch so 4 KiB kernels do not false-trigger stack exhaustion during launchd spawn; matches UniXNU/XnuPrelink PR #16/#17."
+  },
+  {
+   "site": "0xfffffe000846eb40",
+   "native_symbol": "_ipc_kernel_map",
+   "addend": 4,
+   "evidence": "macOS 27.3.1 (26C91) com.apple.driver.FairPlayIOKit constant table entry (0xfffffe000846e6f0 + 0x450) targeting 0xfffffe0007e9f5a4, 4 bytes into SECURITY_READ_ONLY_LATE(vm_map_t) _ipc_kernel_map (0xfffffe0007e9f5a0..0xfffffe0007e9f5a7); matches UniXNU/XnuPrelink PR #16/#17."
+  },
+  {
+   "site": "0xfffffe000846f200",
+   "native_symbol": "_kernel_map",
+   "addend": 4,
+   "evidence": "macOS 27.3.1 (26C91) com.apple.driver.FairPlayIOKit constant table entry (0xfffffe000846e6f0 + 0xb10) targeting 0xfffffe0007f2ccec, 4 bytes into SECURITY_READ_ONLY_LATE(vm_map_t) _kernel_map (0xfffffe0007f2cce8..0xfffffe0007f2ccef); matches UniXNU/XnuPrelink PR #16/#17."
+  }
+ ]
+}

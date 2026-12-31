@@ -69,15 +69,16 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
-      - name: cache TurnipMetal upstream tarballs & Mesa git
-        uses: actions/cache@v4
+      - name: restore TurnipMetal upstream tarballs & Mesa git cache
+        id: turnip-src-cache
+        uses: actions/cache/restore@v4
         with:
           path: device/.cache/turnip-metal-cache
           key: dagu-turnip-metal-c84ebbe501-410402205e-llvm21.1.8
 
-      - name: cache built TurnipMetal (<A6XX>, SW-PAC) Stage 0b output
+      - name: restore built TurnipMetal (<A6XX>, SW-PAC) Stage 0b cache
         id: turnip-build-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             device/out/dagu-turnip-stage0.ngpuadd2
@@ -173,7 +174,62 @@ jobs:
             exit 1
           fi
 
-      - name: build and package
+      - name: prepare UniXNU, XnuPrelink 26C91 fixture, and TurnipMetal (<A6XX>) Stage 0a/0b
+        working-directory: device
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HAS_DB_OVERRIDE: ${{ inputs.darwinboot_repo != '' }}
+        run: |
+          set -euo pipefail
+          extra_args=()
+          if [ "$HAS_DB_OVERRIDE" = "true" ]; then
+            extra_args+=(--local-module "DarwinBoot=../darwinboot-override")
+          fi
+
+          # Stage reviewed 26C91 XnuPrelink symbol fixture (AMFI _unixnu_kernel_stack_shift +
+          # FairPlayIOKit _ipc_kernel_map+4 / _kernel_map+4, matching UniXNU/XnuPrelink PR #16/#17)
+          # until upstream UniXNU bumps its XnuPrelink submodule.
+          FIXTURE_DST="../UniXNU/kits/XnuPrelink/fixtures/fileset-26C91-symbols.json"
+          if [ ! -f "$FIXTURE_DST" ]; then
+            cp -f os-profiles/macos-27.3.1-26C91/fileset-26C91-symbols.json "$FIXTURE_DST"
+            echo "Staged device 26C91 XnuPrelink reviewed-site fixture -> $FIXTURE_DST"
+          fi
+
+          cd ../UniXNU
+          ./unixnu defconfig dagu_macos_defconfig -D ../device --os "$OS_TARGET" ${extra_args[@]+"${extra_args[@]}"}
+          ./unixnu fetch -D ../device --os "$OS_TARGET" ${extra_args[@]+"${extra_args[@]}"}
+          ./unixnu ipsw fetch -D ../device --os "$OS_TARGET" ${extra_args[@]+"${extra_args[@]}"}
+
+          # Stage 0a: Build macOS 27 APFS boot shim (apfs_boot_util) base NGPUADD2
+          python3 -c 'import importlib.util, tempfile; from pathlib import Path; spec = importlib.util.spec_from_file_location("bbr", Path("scripts/build-boot-runtime.py")); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); out = Path("../device/out"); out.mkdir(parents=True, exist_ok=True); td = tempfile.TemporaryDirectory(); addon = mod.build_boot_shims(Path(td.name), pagesize=4096); (out / "dagu-bootshim-base.ngpuadd2").write_bytes(addon.read_bytes()); td.cleanup(); print("PASS: built bootshim/apfs_boot_util base NGPUADD2")'
+
+          # Stage 0b: Build native Adreno 650 (<A6XX>) TurnipMetal.bundle + Tier 1 SW-PAC + 4K sign + merge into NGPUADD2
+          if [ -f ../device/out/dagu-turnip-stage0.ngpuadd2 ] && [ -f ../device/out/TurnipMetal.trust.json ]; then
+            echo "CACHE HIT: reusing prebuilt Adreno 650 <A6XX> TurnipMetal.bundle NGPUADD2 ($(stat -f%z ../device/out/dagu-turnip-stage0.ngpuadd2) B)"
+          else
+            python3 ../device/scripts/build-dagu-turnip-metal.py \
+              --merge-addon ../device/out/dagu-bootshim-base.ngpuadd2 \
+              --addon-out ../device/out/dagu-turnip-stage0.ngpuadd2 \
+              --trust-out ../device/out/TurnipMetal.trust.json
+          fi
+
+      - name: save TurnipMetal upstream tarballs & Mesa git cache
+        if: steps.turnip-src-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: device/.cache/turnip-metal-cache
+          key: dagu-turnip-metal-c84ebbe501-410402205e-llvm21.1.8
+
+      - name: save built TurnipMetal (<A6XX>, SW-PAC) Stage 0b cache
+        if: steps.turnip-build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            device/out/dagu-turnip-stage0.ngpuadd2
+            device/out/TurnipMetal.trust.json
+          key: dagu-turnip-bundle-a650-${{ hashFiles('device/scripts/build-dagu-turnip-metal.py', 'device/scripts/rewrite-arm64e-pac.py', 'device/scripts/codesign-adhoc.py', 'device/scripts/build-macos27-metal-addon.py', 'UniXNU/scripts/build-boot-runtime.py') }}
+
+      - name: build kernel, SW-PAC, and package payload
         working-directory: device
         env:
           UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
@@ -199,22 +255,6 @@ jobs:
           fi
 
           cd ../UniXNU
-          ./unixnu defconfig dagu_macos_defconfig -D ../device --os "$OS_TARGET" ${extra_args[@]+"${extra_args[@]}"}
-          ./unixnu fetch -D ../device --os "$OS_TARGET" ${extra_args[@]+"${extra_args[@]}"}
-          ./unixnu ipsw fetch -D ../device --os "$OS_TARGET" ${extra_args[@]+"${extra_args[@]}"}
-
-          # Stage 0a: Build macOS 27 APFS boot shim (apfs_boot_util) base NGPUADD2
-          python3 -c 'import importlib.util, tempfile; from pathlib import Path; spec = importlib.util.spec_from_file_location("bbr", Path("scripts/build-boot-runtime.py")); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); out = Path("../device/out"); out.mkdir(parents=True, exist_ok=True); td = tempfile.TemporaryDirectory(); addon = mod.build_boot_shims(Path(td.name), pagesize=4096); (out / "dagu-bootshim-base.ngpuadd2").write_bytes(addon.read_bytes()); td.cleanup(); print("PASS: built bootshim/apfs_boot_util base NGPUADD2")'
-
-          # Stage 0b: Build native Adreno 650 (<A6XX>) TurnipMetal.bundle + Tier 1 SW-PAC + 4K sign + merge into NGPUADD2
-          if [ -f ../device/out/dagu-turnip-stage0.ngpuadd2 ] && [ -f ../device/out/TurnipMetal.trust.json ]; then
-            echo "CACHE HIT: reusing prebuilt Adreno 650 <A6XX> TurnipMetal.bundle NGPUADD2 ($(stat -f%z ../device/out/dagu-turnip-stage0.ngpuadd2) B)"
-          else
-            python3 ../device/scripts/build-dagu-turnip-metal.py \
-              --merge-addon ../device/out/dagu-bootshim-base.ngpuadd2 \
-              --addon-out ../device/out/dagu-turnip-stage0.ngpuadd2 \
-              --trust-out ../device/out/TurnipMetal.trust.json
-          fi
 
           # Stage 0c: Build dagu arm64e LaunchDaemons & 8 GB RAM perf overlay, merged on top of TurnipMetal NGPUADD2
           userland_args=(
@@ -235,15 +275,22 @@ jobs:
           # Stage 1: Prepare macOS 27.3.1 Data seed + merged runtime addon + owner TrustCache
           # (sealing TurnipMetal, libAdrenoCompiler.dylib, LaunchDaemons, and apfs_boot_util),
           # compile XNU 12377 + pure TurnipMetalCore libAdreno650.a + 9 dagu drivers, and prelink kernel.macho.
-          ./unixnu build runtime kernel -D ../device --os "$OS_TARGET" \
+          if ! ./unixnu build runtime kernel -D ../device --os "$OS_TARGET" \
             --init-data \
             --gpu-addon ../device/out/dagu-userland-stage0.ngpuadd2 \
-            ${extra_args[@]+"${extra_args[@]}"}
+            ${extra_args[@]+"${extra_args[@]}"}; then
+            FAILED_JSON="$(find "out/dagu/${OS_TARGET}" -name kernel.failed.json -print -quit || true)"
+            if [ -n "$FAILED_JSON" ] && [ -f "$FAILED_JSON" ]; then
+              echo "=== XnuPrelink diagnostic ($FAILED_JSON) ===" >&2
+              python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(json.dumps({k:d.get(k) for k in ("missing","unresolved","missing_by_owner","report","stats") if k in d}, indent=2))' "$FAILED_JSON" >&2 || cat "$FAILED_JSON" >&2
+            fi
+            exit 1
+          fi
 
           # Stage 2: Mandatory Tier 1 offline static ARM64e PAC/LRCPC/PSTATE rewriter on kernel.macho
-          KERNEL_MACHO="$(find "out/dagu/${OS_TARGET}" -name kernel.macho -print -quit)"
+          KERNEL_MACHO="$(find "out/dagu/${OS_TARGET}" -path '*/kernel/kernel.macho' -print -quit)"
           if [ -z "$KERNEL_MACHO" ]; then
-            echo "FAIL: kernel.macho not found after kernel build" >&2
+            echo "FAIL: kernel/kernel.macho not found after kernel build" >&2
             exit 1
           fi
           python3 ../device/scripts/rewrite-arm64e-pac.py \
