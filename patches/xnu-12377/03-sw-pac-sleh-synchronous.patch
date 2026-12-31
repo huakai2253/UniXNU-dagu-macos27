@@ -92,7 +92,7 @@ index 0554aa8..76147d8 100644
  void sleh_synchronous(arm_context_t *, uint64_t, vm_offset_t, bool);
  
  
-@@ -665,12 +669,95 @@ panic_with_thread_kernel_state(const char *msg, arm_saved_state_t *ss)
+@@ -665,12 +669,97 @@ panic_with_thread_kernel_state(const char *msg, arm_saved_state_t *ss)
  	    state->pc, state->cpsr, state->esr, state->far);
  }
  
@@ -190,7 +190,7 @@ index 0554aa8..76147d8 100644
  	switch (class) {
  	case ESR_EC_UNCATEGORIZED:
  	{
-@@ -804,6 +891,14 @@ sleh_synchronous(arm_context_t *context, uint64_t esr, vm_offset_t far, __unused
+@@ -804,6 +893,14 @@ sleh_synchronous(arm_context_t *context, uint64_t esr, vm_offset_t far, __unused
  #endif
  	bool is_user = PSR64_IS_USER(get_saved_state_cpsr(state));
  
